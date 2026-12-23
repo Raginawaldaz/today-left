@@ -36,4 +36,6 @@ export const api = {
   restoreTask: (payload) => request("/api/tasks/restore", { method: "POST", body: JSON.stringify(payload) }),
   settings: () => request("/api/settings"),
   saveSettings: (payload) => request("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  extract: (payload, signal) => request("/api/extract", { method: "POST", body: JSON.stringify(payload), signal }),
+  importDraft: (payload) => request("/api/import", { method: "POST", body: JSON.stringify(payload) }),
 };

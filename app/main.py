@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse, Response
 
 from app import db
 from app.paths import static_dir
-from app.routers import projects, settings, tasks
+from app.routers import extract, projects, settings, tasks
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
@@ -40,6 +40,7 @@ def create_app() -> FastAPI:
     app.include_router(projects.router)
     app.include_router(tasks.router)
     app.include_router(settings.router)
+    app.include_router(extract.router)
 
     static = static_dir()
     static.mkdir(parents=True, exist_ok=True)

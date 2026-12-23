@@ -340,3 +340,64 @@ def today_board(today: date | None = None) -> dict[str, Any]:
         "later": _sort_tasks(later),
         "done_today": _sort_tasks(done_today),
     }
+
+
+def find_project_by_name(name: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM projects WHERE name = ? ORDER BY archived ASC, id DESC LIMIT 1",
+            (name,),
+        ).fetchone()
+    return _project_from_row(row) if row else None
+
+
+def import_draft(projects: list[dict[str, Any]]) -> dict[str, Any]:
+    created_projects = 0
+    created_tasks = 0
+    with connect() as conn:
+        for item in projects:
+            existing_id = item.get("existing_id")
+            name = item["name"]
+            summary = item.get("summary") or ""
+            if existing_id:
+                row = conn.execute("SELECT id FROM projects WHERE id = ?", (existing_id,)).fetchone()
+                if row is None:
+                    raise ValueError("要并入的项目不存在")
+                project_id = int(existing_id)
+                if summary:
+                    conn.execute("UPDATE projects SET summary = ? WHERE id = ?", (summary, project_id))
+            else:
+                matched = conn.execute(
+                    "SELECT id FROM projects WHERE name = ? ORDER BY archived ASC, id DESC LIMIT 1",
+                    (name,),
+                ).fetchone()
+                if matched:
+                    project_id = int(matched["id"])
+                    if summary:
+                        conn.execute("UPDATE projects SET summary = ? WHERE id = ?", (summary, project_id))
+                else:
+                    cur = conn.execute(
+                        "INSERT INTO projects (name, summary, archived, created_at) VALUES (?, ?, 0, ?)",
+                        (name, summary, now_iso()),
+                    )
+                    project_id = int(cur.lastrowid)
+                    created_projects += 1
+            for task in item.get("tasks") or []:
+                due = task.get("due_date")
+                due_text = due.isoformat() if isinstance(due, date) else due
+                conn.execute(
+                    """
+                    INSERT INTO tasks (project_id, title, detail, priority, due_date, status, created_at, completed_at)
+                    VALUES (?, ?, ?, ?, ?, 'todo', ?, NULL)
+                    """,
+                    (
+                        project_id,
+                        task["title"],
+                        task.get("detail") or "",
+                        task.get("priority") or "medium",
+                        due_text,
+                        now_iso(),
+                    ),
+                )
+                created_tasks += 1
+    return {"created_projects": created_projects, "created_tasks": created_tasks}

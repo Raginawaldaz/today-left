@@ -3,6 +3,7 @@ import { loadToday, quickAdd, removeTask, toggleTask } from "./today.js";
 import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage } from "./projects.js";
 import { closeDrawer } from "./drawer.js";
 import { renderSettingsPage } from "./settings.js";
+import { openSmartDrawer } from "./smart.js";
 
 const state = {
   view: "today",
@@ -30,6 +31,7 @@ const handlers = {
   refresh,
   openToday,
   openProject,
+  openSettings,
   onToggle: async (task) => {
     await toggleTask(task);
     await refresh();
@@ -99,7 +101,7 @@ function bind() {
   $("drawer-backdrop").addEventListener("click", closeDrawer);
   $("btn-new-project").addEventListener("click", () => openProjectEditor(null, handlers));
   $("btn-new-task").addEventListener("click", () => openTaskEditor(null, handlers));
-  $("btn-smart").addEventListener("click", () => showToast("智能录入会在后续步骤接入"));
+  $("btn-smart").addEventListener("click", () => openSmartDrawer(handlers));
 
   $("quick-add").addEventListener("submit", async (event) => {
     event.preventDefault();

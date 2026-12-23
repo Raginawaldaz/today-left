@@ -215,6 +215,17 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .muted { color: var(--muted); }
 .check-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; }
 .preset-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.draft-box { display: flex; flex-direction: column; gap: 12px; }
+.draft-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  background: var(--surface-2);
+}
+.draft-task { display: grid; grid-template-columns: 1fr 72px 140px auto; gap: 6px; margin-bottom: 8px; }
+@media (max-width: 860px) {
+  .draft-task { grid-template-columns: 1fr; }
+}
 
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; }

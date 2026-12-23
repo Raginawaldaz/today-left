@@ -154,3 +154,67 @@ class SettingsOut(BaseModel):
     llm_supports_vision: bool
     llm_key_set: bool
     llm_configured: bool
+
+
+class ExtractTask(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    detail: str = Field(default="", max_length=4000)
+    priority: Priority = "medium"
+    due_date: date | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_ok(cls, value: str) -> str:
+        return _strip_required(value, "任务标题")
+
+    @field_validator("detail")
+    @classmethod
+    def detail_ok(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("priority", mode="before")
+    @classmethod
+    def priority_ok(cls, value: str | None) -> str:
+        text = str(value or "medium").strip().lower()
+        return text if text in {"high", "medium", "low"} else "medium"
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def due_ok(cls, value):
+        if value in ("", None):
+            return None
+        return value
+
+
+class ExtractProject(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    summary: str = Field(default="", max_length=2000)
+    existing_id: int | None = None
+    tasks: list[ExtractTask] = Field(default_factory=list)
+
+    @field_validator("name")
+    @classmethod
+    def name_ok(cls, value: str) -> str:
+        return _strip_required(value, "项目名称")
+
+    @field_validator("summary")
+    @classmethod
+    def summary_ok(cls, value: str) -> str:
+        return value.strip()
+
+
+class ExtractDraft(BaseModel):
+    projects: list[ExtractProject]
+
+
+class ExtractRequest(BaseModel):
+    text: str = Field(default="", max_length=20000)
+
+    @field_validator("text")
+    @classmethod
+    def text_ok(cls, value: str) -> str:
+        return value.strip()
+
+
+class ImportRequest(BaseModel):
+    projects: list[ExtractProject]
