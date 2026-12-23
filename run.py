@@ -15,7 +15,9 @@ def main() -> None:
     if args.no_window:
         import uvicorn
 
-        port = args.port or 8000
+        from app.desktop import find_free_port
+
+        port = args.port or find_free_port()
         uvicorn.run("app.main:app", host="127.0.0.1", port=port, log_level="info")
         return
 
