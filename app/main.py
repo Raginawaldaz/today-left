@@ -11,7 +11,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from app import db
 from app.paths import static_dir
+from app.routers import projects, tasks
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
@@ -32,8 +34,11 @@ class LocalGuardMiddleware(BaseHTTPMiddleware):
 
 
 def create_app() -> FastAPI:
+    db.init_db()
     app = FastAPI(title="today-left", docs_url=None, redoc_url=None)
     app.add_middleware(LocalGuardMiddleware)
+    app.include_router(projects.router)
+    app.include_router(tasks.router)
 
     static = static_dir()
     static.mkdir(parents=True, exist_ok=True)

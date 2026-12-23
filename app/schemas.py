@@ -1,0 +1,129 @@
+"""请求与响应数据模型。"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+Priority = Literal["high", "medium", "low"]
+TaskStatus = Literal["todo", "done"]
+
+
+def _strip_required(value: str, field: str) -> str:
+    text = value.strip()
+    if not text:
+        raise ValueError(f"{field}不能为空")
+    return text
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    summary: str = Field(default="", max_length=2000)
+
+    @field_validator("name")
+    @classmethod
+    def name_ok(cls, value: str) -> str:
+        return _strip_required(value, "项目名称")
+
+    @field_validator("summary")
+    @classmethod
+    def summary_ok(cls, value: str) -> str:
+        return value.strip()
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    summary: str | None = Field(default=None, max_length=2000)
+    archived: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def name_ok(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _strip_required(value, "项目名称")
+
+    @field_validator("summary")
+    @classmethod
+    def summary_ok(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return value.strip()
+
+
+class ProjectOut(BaseModel):
+    id: int
+    name: str
+    summary: str
+    archived: bool
+    created_at: str
+    open_count: int = 0
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    detail: str = Field(default="", max_length=4000)
+    project_id: int | None = None
+    priority: Priority = "medium"
+    due_date: date | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_ok(cls, value: str) -> str:
+        return _strip_required(value, "任务标题")
+
+    @field_validator("detail")
+    @classmethod
+    def detail_ok(cls, value: str) -> str:
+        return value.strip()
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    detail: str | None = Field(default=None, max_length=4000)
+    project_id: int | None = None
+    clear_project: bool = False
+    priority: Priority | None = None
+    due_date: date | None = None
+    clear_due_date: bool = False
+    status: TaskStatus | None = None
+
+    @field_validator("title")
+    @classmethod
+    def title_ok(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return _strip_required(value, "任务标题")
+
+    @field_validator("detail")
+    @classmethod
+    def detail_ok(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return value.strip()
+
+
+class TaskOut(BaseModel):
+    id: int
+    project_id: int | None
+    project_name: str | None = None
+    title: str
+    detail: str
+    priority: Priority
+    due_date: date | None
+    status: TaskStatus
+    created_at: str
+    completed_at: str | None
+
+
+class TodayOut(BaseModel):
+    today: date
+    remaining: int
+    done_today_count: int
+    overdue: list[TaskOut]
+    due_today: list[TaskOut]
+    in_progress: list[TaskOut]
+    later: list[TaskOut]
+    done_today: list[TaskOut]

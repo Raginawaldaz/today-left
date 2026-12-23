@@ -1,0 +1,342 @@
+"""SQLite 建表与读写。"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, datetime
+from typing import Any, Iterator
+
+from app.paths import db_path
+from app.schemas import Priority, TaskStatus
+
+PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def now_iso() -> str:
+    return datetime.now().replace(microsecond=0).isoformat()
+
+
+def local_today() -> date:
+    return date.today()
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(db_path())
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with connect() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS projects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                archived INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+                title TEXT NOT NULL,
+                detail TEXT NOT NULL DEFAULT '',
+                priority TEXT NOT NULL DEFAULT 'medium',
+                due_date TEXT,
+                status TEXT NOT NULL DEFAULT 'todo',
+                created_at TEXT NOT NULL,
+                completed_at TEXT
+            );
+            """
+        )
+
+
+def _project_from_row(row: sqlite3.Row, open_count: int = 0) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "summary": row["summary"],
+        "archived": bool(row["archived"]),
+        "created_at": row["created_at"],
+        "open_count": open_count,
+    }
+
+
+def _task_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    due = row["due_date"]
+    return {
+        "id": row["id"],
+        "project_id": row["project_id"],
+        "project_name": row["project_name"] if "project_name" in row.keys() else None,
+        "title": row["title"],
+        "detail": row["detail"],
+        "priority": row["priority"],
+        "due_date": date.fromisoformat(due) if due else None,
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "completed_at": row["completed_at"],
+    }
+
+
+TASK_SELECT = """
+SELECT tasks.*, projects.name AS project_name
+FROM tasks
+LEFT JOIN projects ON projects.id = tasks.project_id
+"""
+
+
+def list_projects(include_archived: bool = False) -> list[dict[str, Any]]:
+    sql = """
+    SELECT projects.*,
+           COALESCE(SUM(CASE WHEN tasks.status = 'todo' THEN 1 ELSE 0 END), 0) AS open_count
+    FROM projects
+    LEFT JOIN tasks ON tasks.project_id = projects.id
+    """
+    if not include_archived:
+        sql += " WHERE projects.archived = 0"
+    sql += " GROUP BY projects.id ORDER BY projects.created_at DESC, projects.id DESC"
+    with connect() as conn:
+        rows = conn.execute(sql).fetchall()
+    return [_project_from_row(row, int(row["open_count"])) for row in rows]
+
+
+def get_project(project_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if row is None:
+            return None
+        open_count = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE project_id = ? AND status = 'todo'",
+            (project_id,),
+        ).fetchone()[0]
+    return _project_from_row(row, int(open_count))
+
+
+def create_project(name: str, summary: str) -> dict[str, Any]:
+    created = now_iso()
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO projects (name, summary, archived, created_at) VALUES (?, ?, 0, ?)",
+            (name, summary, created),
+        )
+        project_id = int(cur.lastrowid)
+    project = get_project(project_id)
+    assert project is not None
+    return project
+
+
+def update_project(project_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+    current = get_project(project_id)
+    if current is None:
+        return None
+    name = fields.get("name", current["name"])
+    summary = fields.get("summary", current["summary"])
+    archived = current["archived"] if fields.get("archived") is None else bool(fields["archived"])
+    with connect() as conn:
+        conn.execute(
+            "UPDATE projects SET name = ?, summary = ?, archived = ? WHERE id = ?",
+            (name, summary, int(archived), project_id),
+        )
+    return get_project(project_id)
+
+
+def delete_project(project_id: int) -> bool:
+    with connect() as conn:
+        conn.execute("UPDATE tasks SET project_id = NULL WHERE project_id = ?", (project_id,))
+        cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+        return cur.rowcount > 0
+
+
+def _ensure_project(conn: sqlite3.Connection, project_id: int | None) -> None:
+    if project_id is None:
+        return
+    row = conn.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if row is None:
+        raise ValueError("项目不存在")
+
+
+def get_task(task_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(TASK_SELECT + " WHERE tasks.id = ?", (task_id,)).fetchone()
+    return _task_from_row(row) if row else None
+
+
+def list_tasks(project_id: int | None = None, status: TaskStatus | None = None) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if project_id is not None:
+        clauses.append("tasks.project_id = ?")
+        params.append(project_id)
+    if status is not None:
+        clauses.append("tasks.status = ?")
+        params.append(status)
+    sql = TASK_SELECT
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY tasks.created_at DESC, tasks.id DESC"
+    with connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [_task_from_row(row) for row in rows]
+
+
+def create_task(
+    title: str,
+    detail: str,
+    project_id: int | None,
+    priority: Priority,
+    due_date: date | None,
+) -> dict[str, Any]:
+    created = now_iso()
+    due = due_date.isoformat() if due_date else None
+    with connect() as conn:
+        _ensure_project(conn, project_id)
+        cur = conn.execute(
+            """
+            INSERT INTO tasks (project_id, title, detail, priority, due_date, status, created_at, completed_at)
+            VALUES (?, ?, ?, ?, ?, 'todo', ?, NULL)
+            """,
+            (project_id, title, detail, priority, due, created),
+        )
+        task_id = int(cur.lastrowid)
+    task = get_task(task_id)
+    assert task is not None
+    return task
+
+
+def update_task(task_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
+    current = get_task(task_id)
+    if current is None:
+        return None
+
+    title = fields["title"] if fields.get("title") is not None else current["title"]
+    detail = fields["detail"] if fields.get("detail") is not None else current["detail"]
+    priority = fields["priority"] if fields.get("priority") is not None else current["priority"]
+
+    if fields.get("clear_project"):
+        project_id = None
+    elif "project_id" in fields and fields["project_id"] is not None:
+        project_id = fields["project_id"]
+    else:
+        project_id = current["project_id"]
+
+    if fields.get("clear_due_date"):
+        due_date = None
+    elif fields.get("due_date") is not None:
+        due_date = fields["due_date"]
+    else:
+        due_date = current["due_date"]
+
+    status = fields["status"] if fields.get("status") is not None else current["status"]
+    completed_at = current["completed_at"]
+    if status == "done" and current["status"] != "done":
+        completed_at = now_iso()
+    elif status == "todo":
+        completed_at = None
+
+    due = due_date.isoformat() if isinstance(due_date, date) else due_date
+    with connect() as conn:
+        _ensure_project(conn, project_id)
+        conn.execute(
+            """
+            UPDATE tasks
+            SET project_id = ?, title = ?, detail = ?, priority = ?, due_date = ?,
+                status = ?, completed_at = ?
+            WHERE id = ?
+            """,
+            (project_id, title, detail, priority, due, status, completed_at, task_id),
+        )
+    return get_task(task_id)
+
+
+def delete_task(task_id: int) -> dict[str, Any] | None:
+    current = get_task(task_id)
+    if current is None:
+        return None
+    with connect() as conn:
+        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    return current
+
+
+def restore_task(payload: dict[str, Any]) -> dict[str, Any]:
+    due = payload["due_date"]
+    due_text = due.isoformat() if isinstance(due, date) else due
+    with connect() as conn:
+        _ensure_project(conn, payload.get("project_id"))
+        conn.execute(
+            """
+            INSERT INTO tasks (id, project_id, title, detail, priority, due_date, status, created_at, completed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload["id"],
+                payload.get("project_id"),
+                payload["title"],
+                payload.get("detail") or "",
+                payload.get("priority") or "medium",
+                due_text,
+                payload.get("status") or "todo",
+                payload.get("created_at") or now_iso(),
+                payload.get("completed_at"),
+            ),
+        )
+    task = get_task(int(payload["id"]))
+    assert task is not None
+    return task
+
+
+def _sort_tasks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def key(item: dict[str, Any]) -> tuple:
+        due = item["due_date"].isoformat() if item["due_date"] else "9999-99-99"
+        return (PRIORITY_ORDER.get(item["priority"], 9), due, item["id"])
+
+    return sorted(items, key=key)
+
+
+def today_board(today: date | None = None) -> dict[str, Any]:
+    day = today or local_today()
+    day_text = day.isoformat()
+    tasks = list_tasks()
+    overdue: list[dict[str, Any]] = []
+    due_today: list[dict[str, Any]] = []
+    in_progress: list[dict[str, Any]] = []
+    later: list[dict[str, Any]] = []
+    done_today: list[dict[str, Any]] = []
+
+    for task in tasks:
+        if task["status"] == "done":
+            completed = (task["completed_at"] or "")[:10]
+            if completed == day_text:
+                done_today.append(task)
+            continue
+        due = task["due_date"]
+        if due is None:
+            in_progress.append(task)
+        elif due < day:
+            overdue.append(task)
+        elif due == day:
+            due_today.append(task)
+        else:
+            later.append(task)
+
+    remaining = len(overdue) + len(due_today) + len(in_progress)
+    return {
+        "today": day,
+        "remaining": remaining,
+        "done_today_count": len(done_today),
+        "overdue": _sort_tasks(overdue),
+        "due_today": _sort_tasks(due_today),
+        "in_progress": _sort_tasks(in_progress),
+        "later": _sort_tasks(later),
+        "done_today": _sort_tasks(done_today),
+    }
