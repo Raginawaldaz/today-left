@@ -1,0 +1,35 @@
+# 虚拟环境
+venv/
+.venv/
+
+# Python 缓存与测试
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# PyInstaller 产物（today-left.spec 需要提交，不忽略）
+build/
+dist/
+
+# 密钥与本地配置
+.env
+.env.*
+config.json
+
+# 本地数据与日志
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
