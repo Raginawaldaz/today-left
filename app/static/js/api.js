@@ -37,5 +37,6 @@ export const api = {
   settings: () => request("/api/settings"),
   saveSettings: (payload) => request("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
   extract: (payload, signal) => request("/api/extract", { method: "POST", body: JSON.stringify(payload), signal }),
+  extractForm: (form, signal) => request("/api/extract", { method: "POST", body: form, signal }),
   importDraft: (payload) => request("/api/import", { method: "POST", body: JSON.stringify(payload) }),
 };

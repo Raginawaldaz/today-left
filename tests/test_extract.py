@@ -53,6 +53,64 @@ def test_extract_retries_then_fails(client, monkeypatch):
     assert client.get("/api/tasks").json() == []
 
 
+def test_extract_rejects_image_without_vision(client, monkeypatch):
+    _configure(client)
+    monkeypatch.setattr(llm, "complete_json", lambda messages: DRAFT_JSON)
+    response = client.post(
+        "/api/extract",
+        data={"text": "看截图"},
+        files={"images": ("shot.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+    )
+    assert response.status_code == 400
+    assert "图片" in response.json()["detail"]
+
+
+def test_extract_accepts_image_when_vision_enabled(client, monkeypatch):
+    client.put(
+        "/api/settings",
+        json={
+            "llm_base_url": "https://example.test/v1",
+            "llm_api_key": "secret-key",
+            "llm_model": "demo-model",
+            "llm_supports_vision": True,
+        },
+    )
+    captured = {}
+
+    def fake_complete(messages):
+        captured["messages"] = messages
+        return DRAFT_JSON
+
+    monkeypatch.setattr(llm, "complete_json", fake_complete)
+    response = client.post(
+        "/api/extract",
+        data={"text": ""},
+        files={"images": ("shot.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+    )
+    assert response.status_code == 200
+    content = captured["messages"][1]["content"]
+    assert isinstance(content, list)
+    assert content[1]["type"] == "image_url"
+
+
+def test_extract_rejects_bad_image_type(client):
+    client.put(
+        "/api/settings",
+        json={
+            "llm_base_url": "https://example.test/v1",
+            "llm_api_key": "secret-key",
+            "llm_model": "demo-model",
+            "llm_supports_vision": True,
+        },
+    )
+    response = client.post(
+        "/api/extract",
+        data={"text": "看附件"},
+        files={"images": ("note.gif", b"GIF89a", "image/gif")},
+    )
+    assert response.status_code == 400
+
+
 def test_import_rolls_back(client):
     project = client.post("/api/projects", json={"name": "保留项目"}).json()
     response = client.post(

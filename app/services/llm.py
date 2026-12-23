@@ -79,12 +79,33 @@ def complete_json(messages: list[dict[str, Any]]) -> str:
     return content
 
 
-def extract_from_text(text: str, today: date, project_names: list[str]) -> ExtractDraft:
-    if not text.strip():
-        raise LLMError("请先输入要整理的内容")
+def extract_from_text(
+    text: str,
+    today: date,
+    project_names: list[str],
+    images: list[tuple[str, str]] | None = None,
+) -> ExtractDraft:
+    images = images or []
+    if not text.strip() and not images:
+        raise LLMError("请先输入文字或截图")
+    settings = load_settings()
+    if images and not settings["llm_supports_vision"]:
+        raise LLMError("当前模型不支持图片，请改用文字，或在设置里勾选支持图片的模型")
+
+    user_content: Any
+    prompt = _build_user_prompt(text or "（用户只提供了截图，请根据图片整理）", today, project_names)
+    if images:
+        user_content = [{"type": "text", "text": prompt}]
+        for mime, data in images:
+            user_content.append(
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
+            )
+    else:
+        user_content = prompt
+
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": _build_user_prompt(text, today, project_names)},
+        {"role": "user", "content": user_content},
     ]
     last_error = "模型返回格式无法解析"
     for _ in range(2):

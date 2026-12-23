@@ -2,25 +2,36 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+import base64
+
+from fastapi import APIRouter, HTTPException, Request
+from starlette.datastructures import UploadFile
 
 from app import db
 from app.schemas import ExtractDraft, ExtractRequest, ImportRequest
 from app.services.llm import LLMError, extract_from_text
-from app.settings import llm_ready
+from app.settings import llm_ready, load_settings
 
 router = APIRouter(tags=["extract"])
 
+ALLOWED_IMAGE_TYPES = {
+    "image/png": "image/png",
+    "image/jpeg": "image/jpeg",
+    "image/jpg": "image/jpeg",
+    "image/webp": "image/webp",
+}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_IMAGES = 4
 
-@router.post("/api/extract", response_model=ExtractDraft)
-def extract(payload: ExtractRequest) -> dict:
+
+def _draft_response(text: str, images: list[tuple[str, str]]) -> dict:
     if not llm_ready():
         raise HTTPException(status_code=400, detail="还没有配置 LLM，请先到设置页填写接口信息")
-    if not payload.text:
-        raise HTTPException(status_code=400, detail="请先输入要整理的内容")
+    if not text and not images:
+        raise HTTPException(status_code=400, detail="请先输入文字或截图")
     names = [item["name"] for item in db.list_projects(include_archived=True)]
     try:
-        draft = extract_from_text(payload.text, db.local_today(), names)
+        draft = extract_from_text(text, db.local_today(), names, images)
     except LLMError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     result = draft.model_dump()
@@ -29,6 +40,39 @@ def extract(payload: ExtractRequest) -> dict:
         if matched:
             project["existing_id"] = matched["id"]
     return result
+
+
+async def _read_images(files: list[UploadFile]) -> list[tuple[str, str]]:
+    if len(files) > MAX_IMAGES:
+        raise HTTPException(status_code=400, detail="一次最多上传 4 张图片")
+    images: list[tuple[str, str]] = []
+    for item in files:
+        mime = ALLOWED_IMAGE_TYPES.get((item.content_type or "").lower())
+        if mime is None:
+            raise HTTPException(status_code=400, detail="图片只支持 PNG、JPG、WebP")
+        data = await item.read()
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=400, detail="单张图片不能超过 10MB")
+        if not data:
+            raise HTTPException(status_code=400, detail="图片内容为空")
+        images.append((mime, base64.b64encode(data).decode("ascii")))
+    return images
+
+
+@router.post("/api/extract", response_model=ExtractDraft)
+async def extract(request: Request) -> dict:
+    content_type = (request.headers.get("content-type") or "").lower()
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        text = str(form.get("text") or "").strip()
+        files = [item for item in form.getlist("images") if isinstance(item, UploadFile)]
+        if files and not load_settings()["llm_supports_vision"]:
+            raise HTTPException(status_code=400, detail="当前模型不支持图片，请改用文字，或在设置里勾选支持图片的模型")
+        images = await _read_images(files)
+        return _draft_response(text, images)
+
+    payload = ExtractRequest.model_validate(await request.json())
+    return _draft_response(payload.text, [])
 
 
 @router.post("/api/import")

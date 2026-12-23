@@ -26,14 +26,70 @@ export async function openSmartDrawer(handlers) {
 
   const text = el("textarea", {
     maxlength: "20000",
-    placeholder: "粘贴需求、聊天记录或随手记下的事项。确认前可以再改。",
+    placeholder: status.llm_supports_vision
+      ? "粘贴文字或截图。确认前可以再改。"
+      : "粘贴需求、聊天记录或随手记下的事项。确认前可以再改。",
   });
   text.rows = 8;
   const statusLine = el("p", { className: "muted", text: "识别结果会先变成草稿，不会立刻写入清单。" });
   const draftBox = el("div", { className: "draft-box" });
+  const shots = [];
+  const preview = el("div", { className: "shot-preview" });
+  const fileInput = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", multiple: "true" });
+  fileInput.classList.add("hidden");
+  const drop = el("div", { className: "dropzone" });
+
+  if (status.llm_supports_vision) {
+    drop.append(
+      el("p", { text: "把截图拖到这里，或 Ctrl+V 粘贴，也可以选择图片。" }),
+      el("button", { className: "btn btn-ghost", type: "button", text: "选择图片", onClick: () => fileInput.click() }),
+      fileInput,
+      preview,
+    );
+  } else {
+    drop.append(el("p", { className: "muted", text: "当前模型不支持图片。如需识别截图，请在设置里勾选支持图片输入。" }));
+  }
 
   const submit = el("button", { className: "btn btn-primary", type: "button", text: "开始整理" });
   const cancel = el("button", { className: "btn btn-ghost hidden", type: "button", text: "取消识别" });
+
+  function redrawShots() {
+    preview.replaceChildren();
+    shots.forEach((shot, index) => {
+      const img = el("img", { alt: shot.file.name || "截图" });
+      img.src = shot.url;
+      const remove = el("button", { className: "btn btn-ghost", type: "button", text: "移除" });
+      remove.addEventListener("click", () => {
+        URL.revokeObjectURL(shot.url);
+        shots.splice(index, 1);
+        redrawShots();
+      });
+      preview.append(el("div", { className: "shot-card" }, [img, remove]));
+    });
+  }
+
+  function addFiles(fileList) {
+    if (!status.llm_supports_vision) {
+      showToast("当前模型不支持图片");
+      return;
+    }
+    for (const file of fileList) {
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+        showToast("图片只支持 PNG、JPG、WebP");
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        showToast("单张图片不能超过 10MB");
+        continue;
+      }
+      if (shots.length >= 4) {
+        showToast("一次最多 4 张图片");
+        break;
+      }
+      shots.push({ file, url: URL.createObjectURL(file) });
+    }
+    redrawShots();
+  }
 
   submit.addEventListener("click", () => runExtract());
   cancel.addEventListener("click", () => {
@@ -45,10 +101,36 @@ export async function openSmartDrawer(handlers) {
       runExtract();
     }
   });
+  fileInput.addEventListener("change", () => {
+    addFiles(fileInput.files || []);
+    fileInput.value = "";
+  });
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    drop.classList.add("is-over");
+  });
+  drop.addEventListener("dragleave", () => drop.classList.remove("is-over"));
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("is-over");
+    addFiles(event.dataTransfer ? event.dataTransfer.files : []);
+  });
+
+  const onPaste = (event) => {
+    if ($("drawer").classList.contains("hidden")) return;
+    const items = event.clipboardData ? [...event.clipboardData.items] : [];
+    const files = items.filter((item) => item.type.startsWith("image/")).map((item) => item.getAsFile()).filter(Boolean);
+    if (!files.length) return;
+    event.preventDefault();
+    addFiles(files);
+  };
+  if (window.__todayLeftPaste) document.removeEventListener("paste", window.__todayLeftPaste);
+  window.__todayLeftPaste = onPaste;
+  document.addEventListener("paste", onPaste);
 
   async function runExtract() {
-    if (!text.value.trim()) {
-      showToast("请先输入要整理的内容");
+    if (!text.value.trim() && !shots.length) {
+      showToast("请先输入文字或截图");
       return;
     }
     abortController = new AbortController();
@@ -57,11 +139,19 @@ export async function openSmartDrawer(handlers) {
     statusLine.textContent = "正在整理，请稍候…";
     draftBox.replaceChildren();
     try {
-      const draft = await api.extract({ text: text.value }, abortController.signal);
+      let draft;
+      if (shots.length) {
+        const form = new FormData();
+        form.append("text", text.value);
+        for (const shot of shots) form.append("images", shot.file, shot.file.name || "shot.png");
+        draft = await api.extractForm(form, abortController.signal);
+      } else {
+        draft = await api.extract({ text: text.value }, abortController.signal);
+      }
       statusLine.textContent = "请检查草稿，确认后再保存。";
       renderDraft(draftBox, draft, handlers);
     } catch (error) {
-      if (error.name === "AbortError") statusLine.textContent = "已取消。原文还在，可以再试。";
+      if (error.name === "AbortError") statusLine.textContent = "已取消。原文和截图还在，可以再试。";
       else statusLine.textContent = error.message || "识别失败，原文还在。";
     } finally {
       submit.disabled = false;
@@ -72,6 +162,7 @@ export async function openSmartDrawer(handlers) {
 
   openDrawer("智能录入", [
     el("div", { className: "field" }, [el("label", { text: "输入内容" }), text]),
+    drop,
     statusLine,
     draftBox,
   ], [cancel, submit]);

@@ -226,6 +226,17 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 @media (max-width: 860px) {
   .draft-task { grid-template-columns: 1fr; }
 }
+.dropzone {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  margin-bottom: 12px;
+  background: var(--surface-2);
+}
+.dropzone.is-over { border-color: var(--accent); }
+.shot-preview { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.shot-card { width: 112px; display: flex; flex-direction: column; gap: 6px; }
+.shot-card img { width: 112px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; }
