@@ -4,8 +4,77 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>today-left</title>
+  <link rel="stylesheet" href="/static/css/tokens.css" />
+  <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 <body>
-  <p>today-left 已启动。</p>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <strong>today-left</strong>
+          <small>今天还剩什么</small>
+        </div>
+      </div>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item is-active" data-view="today" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" /></svg>
+          今日
+        </button>
+        <div class="nav-label">项目</div>
+        <div id="project-nav" class="project-nav"></div>
+        <button class="nav-item nav-add" id="btn-new-project" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          新建项目
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7z" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+          设置
+        </button>
+      </nav>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="btn-menu" type="button" aria-label="打开侧栏">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <div class="topbar-copy">
+          <p class="eyebrow" id="date-label">今天</p>
+          <h1 id="page-title">还差 <span id="remaining-count">0</span> 件</h1>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost" id="btn-smart" type="button">智能录入</button>
+        </div>
+      </header>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="progress-meta">
+          <span id="progress-label">今天还没有完成记录</span>
+          <span id="progress-ratio">0 / 0</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+
+      <form class="quick-add" id="quick-add">
+        <input id="quick-title" type="text" maxlength="200" placeholder="写下要做的事，回车添加" autocomplete="off" />
+        <button class="btn btn-primary" type="submit">添加</button>
+      </form>
+
+      <main class="content" id="view-today"></main>
+      <main class="content hidden" id="view-project"></main>
+      <main class="content hidden" id="view-settings"></main>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+  <aside class="drawer hidden" id="drawer" aria-hidden="true"></aside>
+  <div class="toast hidden" id="toast" role="status"></div>
+  <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+  <script type="module" src="/static/js/main.js"></script>
 </body>
 </html>
