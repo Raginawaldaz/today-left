@@ -83,3 +83,7 @@ API Key 存在本机配置文件中，不会显示在页面上。修改接口地
 ```powershell
 .\venv\Scripts\python.exe -m pytest -q
 ```
+
+## 许可
+
+本项目使用 [MIT License](LICENSE)，版权归 Reynolds 所有。
