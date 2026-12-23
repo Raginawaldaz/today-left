@@ -9,7 +9,7 @@
 - 虚拟环境目录固定为 `venv`
 
 ```powershell
-cd D:\project\today-left
+cd D:\today-left
 python -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
