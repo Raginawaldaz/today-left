@@ -210,7 +210,8 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
   box-shadow: var(--shadow);
   margin-bottom: var(--space-5);
 }
-.project-hero p { color: var(--muted); margin: 8px 0 0; white-space: pre-wrap; }
+.project-hero p { color: var(--muted); margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--space-4); }
 .muted { color: var(--muted); }
 
 @media (max-width: 860px) {
