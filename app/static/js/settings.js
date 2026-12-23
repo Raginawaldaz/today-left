@@ -1,0 +1,109 @@
+import { api } from "./api.js";
+import { $, clear, el, showToast } from "./ui.js";
+
+export async function renderSettingsPage() {
+  $("page-title").textContent = "设置";
+  $("date-label").textContent = "LLM 为可选功能";
+  const root = $("view-settings");
+  clear(root);
+
+  const current = await api.settings();
+  const card = el("section", { className: "settings-card" });
+  card.append(el("p", {
+    className: "muted",
+    text: "不配置也可以手动管理清单。配置后，智能录入会把文字、截图和已有项目名发给你填写的服务商。",
+  }));
+
+  const url = el("input", { type: "url", maxlength: "300", placeholder: "https://api.openai.com/v1" });
+  url.value = current.llm_base_url || "";
+  const key = el("input", {
+    type: "password",
+    maxlength: "300",
+    placeholder: current.llm_key_set ? "已保存，留空则保持不变" : "API Key",
+    autocomplete: "off",
+  });
+  const model = el("input", { type: "text", maxlength: "120", placeholder: "模型名" });
+  model.value = current.llm_model || "";
+  const vision = el("input", { type: "checkbox" });
+  vision.checked = Boolean(current.llm_supports_vision);
+
+  card.append(field("接口地址", url));
+  card.append(field("API Key", key));
+  card.append(field("模型名", model));
+  const visionRow = el("label", { className: "check-row" }, [vision, el("span", { text: "该模型支持图片输入" })]);
+  card.append(visionRow);
+
+  const status = el("p", {
+    className: "muted",
+    text: current.llm_configured ? "当前已配置，可以使用智能录入。" : "当前未配置，智能录入不可用。",
+  });
+  card.append(status);
+
+  const presets = el("div", { className: "preset-row" }, [
+    presetButton("OpenAI", "https://api.openai.com/v1", url),
+    presetButton("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", url),
+    presetButton("本地 Ollama", "http://localhost:11434/v1", url),
+  ]);
+  card.append(presets);
+
+  card.append(el("div", { className: "hero-actions" }, [
+    el("button", {
+      className: "btn btn-primary",
+      type: "button",
+      text: "保存设置",
+      onClick: async () => {
+        const payload = {
+          llm_base_url: url.value.trim(),
+          llm_model: model.value.trim(),
+          llm_supports_vision: vision.checked,
+        };
+        if (key.value.trim()) payload.llm_api_key = key.value.trim();
+        try {
+          const saved = await api.saveSettings(payload);
+          key.value = "";
+          key.placeholder = saved.llm_key_set ? "已保存，留空则保持不变" : "API Key";
+          status.textContent = saved.llm_configured ? "当前已配置，可以使用智能录入。" : "当前未配置，智能录入不可用。";
+          showToast("设置已保存");
+        } catch (error) {
+          showToast(error.message || "保存失败");
+        }
+      },
+    }),
+    el("button", {
+      className: "btn btn-ghost",
+      type: "button",
+      text: "清除配置",
+      onClick: async () => {
+        try {
+          await api.saveSettings({
+            llm_base_url: "",
+            llm_api_key: "",
+            llm_model: "",
+            llm_supports_vision: false,
+          });
+          await renderSettingsPage();
+          showToast("已清除 LLM 配置");
+        } catch (error) {
+          showToast(error.message || "清除失败");
+        }
+      },
+    }),
+  ]));
+
+  root.append(card);
+}
+
+function field(label, input) {
+  return el("div", { className: "field" }, [el("label", { text: label }), input]);
+}
+
+function presetButton(label, value, urlInput) {
+  return el("button", {
+    className: "btn btn-ghost",
+    type: "button",
+    text: label,
+    onClick: () => {
+      urlInput.value = value;
+    },
+  });
+}

@@ -34,4 +34,6 @@ export const api = {
   updateTask: (id, payload) => request(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteTask: (id) => request(`/api/tasks/${id}`, { method: "DELETE" }),
   restoreTask: (payload) => request("/api/tasks/restore", { method: "POST", body: JSON.stringify(payload) }),
+  settings: () => request("/api/settings"),
+  saveSettings: (payload) => request("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
 };

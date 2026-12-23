@@ -213,6 +213,8 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .project-hero p { color: var(--muted); margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--space-4); }
 .muted { color: var(--muted); }
+.check-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; }
+.preset-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 
 @media (max-width: 860px) {
   .app { grid-template-columns: 1fr; }

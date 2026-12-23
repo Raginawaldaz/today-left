@@ -127,3 +127,30 @@ class TodayOut(BaseModel):
     in_progress: list[TaskOut]
     later: list[TaskOut]
     done_today: list[TaskOut]
+
+
+class SettingsUpdate(BaseModel):
+    llm_base_url: str = Field(default="", max_length=300)
+    llm_api_key: str | None = Field(default=None, max_length=300)
+    llm_model: str = Field(default="", max_length=120)
+    llm_supports_vision: bool = False
+
+    @field_validator("llm_base_url", "llm_model")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("llm_api_key")
+    @classmethod
+    def strip_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return value.strip()
+
+
+class SettingsOut(BaseModel):
+    llm_base_url: str
+    llm_model: str
+    llm_supports_vision: bool
+    llm_key_set: bool
+    llm_configured: bool

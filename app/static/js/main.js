@@ -2,6 +2,7 @@ import { $, showToast } from "./ui.js";
 import { loadToday, quickAdd, removeTask, toggleTask } from "./today.js";
 import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage } from "./projects.js";
 import { closeDrawer } from "./drawer.js";
+import { renderSettingsPage } from "./settings.js";
 
 const state = {
   view: "today",
@@ -48,7 +49,7 @@ async function refresh() {
     if (state.view === "today") {
       await loadToday(handlers);
     } else if (state.view === "settings") {
-      renderSettingsPlaceholder();
+      await renderSettingsPage();
     } else if (state.view === "project") {
       await renderProjectPage(state.projectId, handlers);
     }
@@ -57,21 +58,6 @@ async function refresh() {
   } catch (error) {
     if (seq === refreshSeq) showToast(error.message || "加载失败");
   }
-}
-
-function renderSettingsPlaceholder() {
-  $("page-title").textContent = "设置";
-  $("date-label").textContent = "应用设置";
-  const root = $("view-settings");
-  root.replaceChildren();
-  const empty = document.createElement("div");
-  empty.className = "empty";
-  const strong = document.createElement("strong");
-  strong.textContent = "还不用配置也能用";
-  const text = document.createElement("p");
-  text.textContent = "手动添加任务已经可用。LLM 设置会在后续步骤接入。";
-  empty.append(strong, text);
-  root.append(empty);
 }
 
 function openToday() {
