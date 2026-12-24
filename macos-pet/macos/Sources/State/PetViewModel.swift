@@ -71,7 +71,7 @@ final class AppState: ObservableObject {
 
     var petWindowSize: NSSize {
         if dockedEdge != .none {
-            return NSSize(width: max(54, petSize * 0.78), height: petSize + 22)
+            return NSSize(width: max(54, petSize * 0.66), height: petSize + 14)
         }
         return NSSize(width: petSize + 22, height: petSize + 22)
     }

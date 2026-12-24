@@ -30,26 +30,32 @@ struct PetSpriteView: View {
             let finalScaleY = motion.scaleY * (1.0 - landFactor * 0.18) * (state.isHovered && !state.isDraggingPet ? 1.04 : 1.0)
             let finalOffsetY = motion.offsetY + jumpY
 
-            // Edge-peek tilt and horizontal slide (duals-screen safe clipped at exact bezel!)
+            // Horizontal wall-peek: rotate ~80 deg so ONLY the cute head peeks out from the bezel!
             let peekExtend: Bool = state.isHovered || state.orbitalMenuOpen || state.isCardOpen
             let peekOffsetX: CGFloat = {
                 switch docked {
-                case .right: return peekExtend ? (s * 0.14) : (s * 0.34)
-                case .left: return peekExtend ? (-s * 0.14) : (-s * 0.34)
+                case .right: return peekExtend ? (s * 0.22) : (s * 0.34)
+                case .left: return peekExtend ? (-s * 0.22) : (-s * 0.34)
                 case .none: return 0
                 }
             }()
             let peekTilt: Double = {
                 switch docked {
-                case .right: return peekExtend ? -13.0 : -26.0
-                case .left: return peekExtend ? 13.0 : 26.0
+                case .right: return peekExtend ? -74.0 : -82.0
+                case .left: return peekExtend ? 74.0 : 82.0
                 case .none: return 0
                 }
             }()
-            let finalTilt = state.isDraggingPet ? state.dragTiltDegrees : (docked != .none ? (peekTilt + motion.tiltDeg * 0.4) : motion.tiltDeg)
-            let faceLeft = docked == .right ? true : (docked == .left ? false : state.facingLeft)
+            let finalTilt = state.isDraggingPet ? state.dragTiltDegrees : (docked != .none ? (peekTilt + motion.tiltDeg * 0.35) : motion.tiltDeg)
+            let faceLeft = docked == .right ? false : (docked == .left ? true : state.facingLeft)
+            let dockedSpriteName: String = {
+                if docked == .none { return motion.spriteName }
+                if peekExtend || action == .happy || action == .petted { return "happy" }
+                if action == .urgent || action == .draft { return "urgent" }
+                return "idle"
+            }()
 
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: docked == .none ? .bottom : .center) {
                 if docked == .none {
                     Ellipse()
                         .fill(Color.black.opacity(state.isDraggingPet ? 0.05 : 0.14))
@@ -58,7 +64,7 @@ struct PetSpriteView: View {
                         .offset(y: -4)
                 }
 
-                if let img = SpriteLoader.image(named: "sheep_\(motion.spriteName)") {
+                if let img = SpriteLoader.image(named: "sheep_\(dockedSpriteName)") {
                     Image(nsImage: img)
                         .resizable()
                         .interpolation(.high)
@@ -67,11 +73,14 @@ struct PetSpriteView: View {
                         .scaleEffect(
                             x: (faceLeft ? -1.0 : 1.0) * finalScaleX,
                             y: finalScaleY,
-                            anchor: .bottom
+                            anchor: docked == .none ? .bottom : .center
                         )
                         .rotation3DEffect(.degrees(motion.spinDegY), axis: (x: 0, y: 1, z: 0))
-                        .rotationEffect(.degrees(finalTilt), anchor: state.isDraggingPet ? .top : .bottom)
-                        .offset(x: (docked == .none ? motion.offsetX : 0) + peekOffsetX, y: finalOffsetY - 5)
+                        .rotationEffect(.degrees(finalTilt), anchor: state.isDraggingPet ? .top : (docked == .none ? .bottom : .center))
+                        .offset(
+                            x: (docked == .none ? motion.offsetX : 0) + peekOffsetX,
+                            y: docked == .none ? (finalOffsetY - 5) : (motion.offsetY * 0.4)
+                        )
                 }
 
                 if action == .eat {
