@@ -374,23 +374,76 @@ function renderOutputPanel() {
       className: "btn btn-ghost",
       type: "button",
       text: "导出 .txt",
-      onClick: () => {
+      onClick: async () => {
         const text = output.value;
         if (!text) {
           showToast("还没有可导出的内容");
           return;
         }
-        const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = el("a", { href: url, download: exportFileName() });
-        document.body.append(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        await exportWeeklyReport(text);
       },
     }),
   ]));
   return card;
+}
+
+function downloadWeeklyReportInBrowser(text) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = el("a", { href: url, download: exportFileName() });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function desktopExportApi() {
+  const exporter = window.pywebview && window.pywebview.api && window.pywebview.api.export_weekly_report;
+  return typeof exporter === "function" ? exporter : null;
+}
+
+async function resolveDesktopExporter() {
+  const ready = desktopExportApi();
+  if (ready) return ready;
+  if (!window.pywebview) return null;
+  await new Promise((resolve) => {
+    if (desktopExportApi()) {
+      resolve();
+      return;
+    }
+    const timer = window.setTimeout(resolve, 3000);
+    window.addEventListener("pywebviewready", () => {
+      window.clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+  return desktopExportApi();
+}
+
+async function exportWeeklyReport(text) {
+  const exporter = await resolveDesktopExporter();
+  if (!exporter) {
+    if (window.pywebview) {
+      showToast("导出失败");
+      return;
+    }
+    downloadWeeklyReportInBrowser(text);
+    return;
+  }
+  try {
+    const result = await exporter(exportFileName(), text);
+    if (result && result.cancelled) {
+      showToast("已取消导出");
+      return;
+    }
+    if (!result || !result.ok || !result.path) {
+      showToast("导出失败");
+      return;
+    }
+    showToast(`已导出到 ${result.path}`);
+  } catch (_error) {
+    showToast("导出失败");
+  }
 }
 
 async function copyPlainText(text, source) {

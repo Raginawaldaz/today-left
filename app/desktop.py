@@ -7,12 +7,15 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import uvicorn
 import webview
 
-from app.logging_setup import is_debug, setup_logging
+from app.logging_setup import get_logger, is_debug, setup_logging
 from app.main import app
+
+WEEKLY_EXPORT_SUFFIX = ".txt"
 
 
 def find_free_port() -> int:
@@ -49,16 +52,89 @@ def start_server(port: int) -> uvicorn.Server:
     return server
 
 
+def is_safe_weekly_export_filename(filename: object) -> bool:
+    """判断导出文件名是否为不含路径的 txt 基名。"""
+    if not isinstance(filename, str) or not filename:
+        return False
+    path = Path(filename)
+    if path.name != filename:
+        return False
+    if path.suffix.lower() != WEEKLY_EXPORT_SUFFIX:
+        return False
+    return bool(path.stem)
+
+
+def write_weekly_report_file(directory: str | Path, filename: str, text: str) -> Path:
+    """把周报纯文本写入用户选定目录，同名文件直接覆盖。"""
+    if not is_safe_weekly_export_filename(filename):
+        raise ValueError("导出文件名无效")
+    if not isinstance(text, str):
+        raise TypeError("导出内容无效")
+    folder = Path(directory).resolve()
+    if not folder.is_dir():
+        raise FileNotFoundError("导出目录不存在")
+    target = (folder / filename).resolve()
+    if target.parent != folder:
+        raise ValueError("导出文件名无效")
+    with target.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    return target
+
+
+def _choose_export_directory() -> str | None:
+    """弹出系统目录选择框；取消时返回 None。"""
+    if not webview.windows:
+        raise RuntimeError("桌面窗口未就绪")
+    selected = webview.windows[0].create_file_dialog(webview.FileDialog.FOLDER)
+    if not selected:
+        return None
+    return str(selected[0])
+
+
+class DesktopApi:
+    """供前端调用的桌面窗口接口。"""
+
+    def export_weekly_report(self, filename: str, text: str) -> dict[str, bool | str]:
+        """选择目录并保存周报 txt。
+
+        Args:
+            filename: 不含路径的 txt 文件名。
+            text: 周报纯文本。
+
+        Returns:
+            成功时带路径；取消时 cancelled 为 True；失败时仅 ok 为 False。
+        """
+        if not is_safe_weekly_export_filename(filename) or not isinstance(text, str):
+            return {"ok": False}
+        try:
+            selected = _choose_export_directory()
+        except Exception:
+            get_logger().exception("weekly_export_dialog_failed")
+            return {"ok": False}
+        if selected is None:
+            return {"ok": False, "cancelled": True}
+        try:
+            path = write_weekly_report_file(selected, filename, text)
+        except (OSError, ValueError, TypeError):
+            get_logger().exception("weekly_export_write_failed")
+            return {"ok": False}
+        return {"ok": True, "path": str(path)}
+
+
 def run_desktop(port: int = 0, debug: bool = False) -> None:
     setup_logging(debug=debug)
     chosen = port or find_free_port()
     server = start_server(chosen)
     try:
-        webview.create_window("today-left", f"http://127.0.0.1:{chosen}/", width=1180, height=780)
+        webview.create_window(
+            "today-left",
+            f"http://127.0.0.1:{chosen}/",
+            js_api=DesktopApi(),
+            width=1180,
+            height=780,
+        )
         webview.start()
     except Exception:
-        from app.logging_setup import get_logger
-
         get_logger().exception("desktop_window_failed")
         raise
     finally:
