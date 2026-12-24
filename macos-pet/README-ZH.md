@@ -41,3 +41,24 @@ bash macos-pet/skill/install.sh
 ```bash
 python3 -m unittest discover -s macos-pet/tests -v
 ```
+
+---
+
+## 维护规则
+
+后续在本扩展模块上迭代或提交 PR 时，请统一遵循以下规范：
+
+1. **与上游主项目严格隔离**：所有 macOS 桌面宠物、免密 CLI 与 Skill 改动均收敛在 `macos-pet/` 内，禁止修改 `app/`、`tests/`、`run.py` 的加密保险库与 Windows 打包逻辑；开发始终在独立功能分支进行，保持 `master` 与上游同步。
+2. **保持单向分层边界**：
+   - Python 层：`models.py`（纯逻辑、无 I/O）← `store.py` / `config.py` ← `ai_providers.py` ← `reminder.py` ← `cli/today_left_cli.py`（薄入口，禁止堆业务逻辑）；严禁引入第三方 pip 依赖（仅使用 Python 3 标准库）。
+   - Swift 层：`Domain/` ← `Services/`（依赖 `CLIClientProtocol`）← `State/`（`AppState` 与独立 `PetBehaviorEngine`）← `UI/` ← `App/`；严禁引入外部 Swift 包依赖。
+3. **禁止提交个人路径、密钥与构建产物**：源码和模板中不得出现硬编码 `/Users/<用户名>`、API Key、`tasks.db`、`config.json` 或 `dist/*.app`；所有用户路径必须通过 `Path.home()` / `FileManager.default.homeDirectoryForCurrentUser` / `Bundle.main` 动态解析。
+4. **桌面交互与低能耗约束**：
+   - 保持 `PetWindow` 紧贴宠物本体尺寸，状态气泡单独放在 `ignoresMouseEvents = true` 穿透窗中，避免遮挡其他窗口或阻挡拖动到屏幕四角。
+   - 动画需遵循按状态自适应降频（静置/打盹 12fps、互动动作 30fps、隐藏到菜单栏时暂停帧循环）。
+5. **改动后同步与验证门禁**：
+   - 修改 `core/` 或 `cli/` 后必须运行 `bash macos-pet/skill/install.sh` 同步更新 `~/.agents/skills/today-left/scripts/` 与 `TodayLeftPet.app`。
+   - 提交前必须通过三项检查：
+     - `python3 -m unittest discover -s macos-pet/tests -v`
+     - `bash macos-pet/macos/build_app.sh`（零错误编译）
+     - `grep -rn "/Users/" macos-pet/ --exclude-dir=dist --exclude-dir=__pycache__`（无硬编码个人路径）

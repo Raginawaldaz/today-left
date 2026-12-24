@@ -88,6 +88,16 @@ final class AppState: ObservableObject {
         return baselineAction
     }
 
+    var preferredFrameInterval: TimeInterval {
+        if isDraggingPet || !particles.isEmpty { return 1.0 / 30.0 }
+        switch effectiveAction {
+        case .idle, .sleep:
+            return 1.0 / 12.0
+        default:
+            return 1.0 / 30.0
+        }
+    }
+
     var statusBubbleText: String? {
         if orbitalMenuOpen { return nil }
         if isDraggingPet { return "呀~ 飞起来啦!" }

@@ -5,7 +5,7 @@ struct PetSpriteView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+        TimelineView(.animation(minimumInterval: state.preferredFrameInterval, paused: state.petHiddenInMenuBar)) { timeline in
             let now = timeline.date.timeIntervalSinceReferenceDate
             let action = state.effectiveAction
             let elapsed = max(0, now - state.actionStartTime)
