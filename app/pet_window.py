@@ -92,6 +92,8 @@ PEEK_RIGHT = "right"
 PEEK_SNAP = 8
 PEEK_KEEP = object()
 PEEK_HIT_ALPHA = 1
+PEEK_HEAD_RATIO = 0.62
+PEEK_BREATH_PX = 1.6
 ALPHA_HIT_MIN = 16
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
@@ -199,24 +201,18 @@ def peek_side(x: int, window: int, area: tuple[int, int, int, int]) -> str | Non
     return None
 
 
-def peek_origin(
+def dock_origin(
     side: str, y: int, window: int, area: tuple[int, int, int, int]
 ) -> tuple[int, int]:
-    """半探头时的窗口位置：大约一半移出屏幕。"""
-    left, _top, right, _bottom = area
-    hidden = window // 2
-    x = left - hidden if side == PEEK_LEFT else right - (window - hidden)
-    _clamped_x, clamped_y = clamp_origin(left, y, window, window, area)
-    return x, clamped_y
-
-
-def reveal_origin(
-    side: str, y: int, window: int, area: tuple[int, int, int, int]
-) -> tuple[int, int]:
-    """贴边滑出后的窗口位置：整窗回到工作区内。"""
+    """贴边时的窗口位置：整窗留在工作区内，紧贴左缘或右缘。"""
     left, _top, right, _bottom = area
     x = left if side == PEEK_LEFT else right - window
     return clamp_origin(x, y, window, window, area)
+
+
+def peek_rotation(side: str) -> float:
+    """贴边探头时的旋转角：右侧逆时针 90 度，左侧顺时针 90 度，头顶朝屏幕内。"""
+    return -90.0 if side == PEEK_RIGHT else 90.0
 
 
 def peek_hit_alpha(side: str | None, revealed: bool) -> int:
@@ -516,7 +512,7 @@ class WindowsPet:
         x = default_x if state["x"] is None else int(state["x"])
         y = default_y if state["y"] is None else int(state["y"])
         if self._peek_side is not None:
-            x, y = peek_origin(self._peek_side, y, window, area)
+            x, y = dock_origin(self._peek_side, y, window, area)
             self._facing_left = self._peek_side == PEEK_RIGHT
         else:
             x, y = clamp_origin(x, y, window, window, area)
@@ -817,9 +813,12 @@ class WindowsPet:
         )
         elapsed = max(0.0, now - self._action_started)
         frame = motion_frame(action, now, elapsed, float(self._size), drag_tilt=self._drag_tilt)
-        self._draw_shadow(graphics, drawing, action, frame)
-        self._draw_sprite(graphics, frame, now)
-        self._draw_overlays(graphics, drawing, action, now, elapsed)
+        if self._peek_tucked() and not self._moved:
+            self._draw_peek_sprite(graphics, frame, now)
+        else:
+            self._draw_shadow(graphics, drawing, action, frame)
+            self._draw_sprite(graphics, frame, now)
+            self._draw_overlays(graphics, drawing, action, now, elapsed)
         graphics.Dispose()
         self._present(self._pet_form, canvas, "_bitmap")
 
@@ -936,10 +935,7 @@ class WindowsPet:
         next_y = bottom - new_window
         area = _work_area(winforms)
         if self._peek_side is not None:
-            if self._peek_revealed:
-                next_x, next_y = reveal_origin(self._peek_side, next_y, new_window, area)
-            else:
-                next_x, next_y = peek_origin(self._peek_side, next_y, new_window, area)
+            next_x, next_y = dock_origin(self._peek_side, next_y, new_window, area)
         else:
             next_x, next_y = clamp_origin(next_x, next_y, new_window, new_window, area)
         form.Width = new_window
@@ -1201,6 +1197,29 @@ class WindowsPet:
         )
         graphics.Restore(state)
 
+    def _draw_peek_sprite(self, graphics: Any, frame: Any, now: float) -> None:
+        sprite = self._sprites.get(frame.sprite) or self._sprites.get(SPRITE_IDLE)
+        side = self._peek_side
+        if sprite is None or side is None:
+            return
+        window = float(self.window_size)
+        size = float(self._size)
+        edge_x = window if side == PEEK_RIGHT else 0.0
+        inward = -1.0 if side == PEEK_RIGHT else 1.0
+        breath = math.sin(now * 1.8)
+        state = graphics.Save()
+        graphics.TranslateTransform(edge_x + inward * breath * PEEK_BREATH_PX, window / 2.0)
+        graphics.RotateTransform(peek_rotation(side))
+        graphics.ScaleTransform(1.0, 1.0 + breath * 0.02)
+        graphics.DrawImage(
+            sprite,
+            -size / 2.0,
+            -size * PEEK_HEAD_RATIO,
+            size,
+            size,
+        )
+        graphics.Restore(state)
+
     def _draw_overlays(
         self,
         graphics: Any,
@@ -1372,7 +1391,7 @@ class WindowsPet:
             self._action_until = None
 
     def _peek_tucked(self) -> bool:
-        """半探头且尚未滑出全身。"""
+        """贴边探头且尚未滑出全身。"""
         return self._peek_side is not None and not self._peek_revealed
 
     def _place_peek(self, *, revealed: bool) -> None:
@@ -1384,10 +1403,7 @@ class WindowsPet:
         area = _work_area(winforms)
         window = self.window_size
         y = int(form.Top)
-        if revealed:
-            x, y = reveal_origin(side, y, window, area)
-        else:
-            x, y = peek_origin(side, y, window, area)
+        x, y = dock_origin(side, y, window, area)
         # 先铺上可点击底色再移动，避免滑出途中透明像素把鼠标漏出去。
         self._peek_revealed = revealed
         self._facing_left = side == PEEK_RIGHT

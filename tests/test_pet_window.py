@@ -17,13 +17,13 @@ from app.pet_window import (
     clamp_drag_origin,
     clamp_origin,
     display_bubble,
+    dock_origin,
     load_pet_state,
     normalize_peek_side,
     normalize_pet_size,
     peek_hit_alpha,
-    peek_origin,
+    peek_rotation,
     peek_side,
-    reveal_origin,
     save_pet_state,
     set_pet_size,
     sprite_name,
@@ -83,14 +83,19 @@ def test_peek_helpers_snap_tuck_and_reveal() -> None:
     assert peek_side(1820, 100, area) == PEEK_RIGHT
     assert peek_side(1812, 100, area) == PEEK_RIGHT
     assert peek_side(1811, 100, area) is None
-    assert peek_origin(PEEK_LEFT, -10, 100, area) == (-50, 0)
-    assert peek_origin(PEEK_RIGHT, 1000, 100, area) == (1870, 940)
-    assert reveal_origin(PEEK_LEFT, 20, 100, area) == (0, 20)
-    assert reveal_origin(PEEK_RIGHT, 20, 100, area) == (1820, 20)
+    assert dock_origin(PEEK_LEFT, -10, 100, area) == (0, 0)
+    assert dock_origin(PEEK_RIGHT, 1000, 100, area) == (1820, 940)
+    assert dock_origin(PEEK_LEFT, 20, 100, area) == (0, 20)
+    assert dock_origin(PEEK_RIGHT, 20, 100, area) == (1820, 20)
     assert clamp_drag_origin(-80, -10, 100, 100, area) == (-50, 0)
     assert clamp_drag_origin(1900, 1000, 100, 100, area) == (1870, 940)
     assert normalize_peek_side("left") == PEEK_LEFT
     assert normalize_peek_side("up") is None
+
+
+def test_peek_rotation_points_head_inward() -> None:
+    assert peek_rotation(PEEK_RIGHT) == -90.0
+    assert peek_rotation(PEEK_LEFT) == 90.0
 
 
 def test_peek_hit_alpha_only_when_revealed() -> None:
