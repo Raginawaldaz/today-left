@@ -201,6 +201,12 @@ enum PetCardMode: Equatable {
     }
 }
 
+enum DockEdge: String, Codable, Equatable {
+    case none
+    case left
+    case right
+}
+
 enum OrbitalPlacement: Equatable {
     case topArc
     case bottomArc

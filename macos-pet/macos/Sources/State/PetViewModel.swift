@@ -8,6 +8,10 @@ final class AppState: ObservableObject {
     @Published var weeklyText: String = ""
     @Published var weeklySuggestedName: String = "weekly-report.txt"
     @Published var petHiddenInMenuBar: Bool = false
+    @Published var dockedEdge: DockEdge = {
+        let raw = UserDefaults.standard.string(forKey: "pet_docked_edge") ?? "none"
+        return DockEdge(rawValue: raw) ?? .none
+    }()
 
     @Published var petSize: CGFloat = {
         let saved = UserDefaults.standard.double(forKey: "pet_size_pt")
@@ -44,6 +48,7 @@ final class AppState: ObservableObject {
     @Published var connectionMessage: String? = nil
 
     var onPetSizeChanged: ((CGFloat) -> Void)?
+    var onDockEdgeChanged: ((DockEdge) -> Void)?
     var onBubbleChanged: (() -> Void)?
 
     private var actionResetWork: DispatchWorkItem?
@@ -65,7 +70,28 @@ final class AppState: ObservableObject {
     }
 
     var petWindowSize: NSSize {
-        NSSize(width: petSize + 22, height: petSize + 22)
+        if dockedEdge != .none {
+            return NSSize(width: max(54, petSize * 0.78), height: petSize + 22)
+        }
+        return NSSize(width: petSize + 22, height: petSize + 22)
+    }
+
+    func setDockedEdge(_ edge: DockEdge, announce: Bool = true) {
+        dockedEdge = edge
+        UserDefaults.standard.set(edge.rawValue, forKey: "pet_docked_edge")
+        if edge == .right { facingLeft = true }
+        else if edge == .left { facingLeft = false }
+        onDockEdgeChanged?(edge)
+        if announce {
+            switch edge {
+            case .left:
+                performAction(.draft, bubble: "藏左边偷看你~", duration: 2.0, jump: false)
+            case .right:
+                performAction(.draft, bubble: "藏右边偷看你~", duration: 2.0, jump: false)
+            case .none:
+                performAction(.happy, bubble: "咩~ 出来玩啦!", duration: 1.8, jump: true, particleSymbols: ["✨"])
+            }
+        }
     }
 
     func setPetSize(_ newSize: CGFloat) {

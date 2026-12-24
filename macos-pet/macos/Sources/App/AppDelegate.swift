@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         state.onPetSizeChanged = { [weak self] _ in self?.resizePetWindowKeepingCenter() }
+        state.onDockEdgeChanged = { [weak self] edge in self?.applyDockEdgeLayout(edge) }
         state.onBubbleChanged = { [weak self] in self?.syncBubbleWindow() }
 
         setupMenuBar()
@@ -51,7 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupOrbitalPanel()
         setupContextPanel()
         setupBoardPanel()
-        clampPetToScreen()
+        if state.dockedEdge != .none {
+            applyDockEdgeLayout(state.dockedEdge)
+        } else {
+            clampPetToScreen()
+        }
 
         behaviorEngine = PetBehaviorEngine(
             state: state,
@@ -209,7 +214,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         petItem.target = self
         menu.addItem(petItem)
 
-        let resetPosItem = NSMenuItem(title: "重置小羊到右下角", action: #selector(resetPetPosition), keyEquivalent: "")
+        let dockRightItem = NSMenuItem(title: "贴右边探头躲藏", action: #selector(dockRightFromMenu), keyEquivalent: "")
+        dockRightItem.state = state.dockedEdge == .right ? .on : .off
+        dockRightItem.target = self
+        menu.addItem(dockRightItem)
+
+        let dockLeftItem = NSMenuItem(title: "贴左边探头躲藏", action: #selector(dockLeftFromMenu), keyEquivalent: "")
+        dockLeftItem.state = state.dockedEdge == .left ? .on : .off
+        dockLeftItem.target = self
+        menu.addItem(dockLeftItem)
+
+        let resetPosItem = NSMenuItem(title: "回到桌面右下角", action: #selector(resetPetPosition), keyEquivalent: "")
         resetPosItem.target = self
         menu.addItem(resetPosItem)
 
@@ -264,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.behaviorEngine?.stopCurrentWalk()
                 } else {
                     self.state.dragTiltDegrees = 0
-                    self.clampPetToScreen()
+                    self.snapOrClampAfterDrag()
                     self.state.triggerLandingBounce()
                 }
                 self.syncBubbleWindow()
@@ -272,9 +287,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hosting.onDragVelocity = { [weak self] tilt in DispatchQueue.main.async { self?.state.dragTiltDegrees = tilt } }
         hosting.onDragMoved = { [weak self] origin in
+            guard let self else { return }
             UserDefaults.standard.set(origin.x, forKey: "pet_pos_x")
             UserDefaults.standard.set(origin.y, forKey: "pet_pos_y")
-            self?.syncBubbleWindow()
+            if self.state.dockedEdge != .none {
+                let vis = self.petWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+                let movedInward = (self.state.dockedEdge == .right && (vis.maxX - (origin.x + self.petWindow.frame.width)) > 26)
+                    || (self.state.dockedEdge == .left && (origin.x - vis.minX) > 26)
+                if movedInward {
+                    self.state.setDockedEdge(.none, announce: false)
+                }
+            }
+            self.syncBubbleWindow()
         }
         hosting.onDropText = { [weak self] text in self?.state.importDroppedText(text) }
         hosting.onDropFiles = { [weak self] urls in self?.state.importDroppedFiles(urls) }
@@ -283,8 +307,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         petWindow.orderFrontRegardless()
     }
 
+    private func applyDockEdgeLayout(_ edge: DockEdge) {
+        guard let petWindow else { return }
+        let vis = petWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let newSize = state.petWindowSize
+        let clampedY = min(max(petWindow.frame.origin.y, vis.minY + 4), vis.maxY - newSize.height - 4)
+        let newX: CGFloat
+        switch edge {
+        case .right:
+            newX = vis.maxX - newSize.width
+        case .left:
+            newX = vis.minX
+        case .none:
+            newX = min(max(petWindow.frame.midX - newSize.width / 2, vis.minX + 18), vis.maxX - newSize.width - 18)
+        }
+        petWindow.setFrame(NSRect(origin: NSPoint(x: newX, y: clampedY), size: newSize), display: true, animate: true)
+        petWindow.contentView?.frame = NSRect(origin: .zero, size: newSize)
+        UserDefaults.standard.set(newX, forKey: "pet_pos_x")
+        UserDefaults.standard.set(clampedY, forKey: "pet_pos_y")
+        syncBubbleWindow()
+        rebuildMenu()
+    }
+
+    private func snapOrClampAfterDrag() {
+        guard let petWindow else { return }
+        let frame = petWindow.frame
+        let center = NSPoint(x: frame.midX, y: frame.midY)
+        let targetScreen = NSScreen.screens.first(where: { $0.visibleFrame.contains(center) })
+            ?? NSScreen.screens.first(where: { $0.visibleFrame.intersects(frame) })
+            ?? NSScreen.main
+        guard let vis = targetScreen?.visibleFrame else { return }
+        let distRight = vis.maxX - frame.maxX
+        let distLeft = frame.minX - vis.minX
+        if distRight <= 12 {
+            state.setDockedEdge(.right, announce: true)
+            return
+        }
+        if distLeft <= 12 {
+            state.setDockedEdge(.left, announce: true)
+            return
+        }
+        if state.dockedEdge != .none {
+            state.setDockedEdge(.none, announce: false)
+        }
+        clampPetToScreen()
+    }
+
     private func resizePetWindowKeepingCenter() {
         guard let petWindow else { return }
+        if state.dockedEdge != .none {
+            applyDockEdgeLayout(state.dockedEdge)
+            return
+        }
         let old = petWindow.frame
         let newSize = state.petWindowSize
         let newOrigin = NSPoint(x: old.midX - newSize.width / 2, y: old.minY)
@@ -423,7 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupContextPanel() {
-        contextPanel = BoardPanel(contentRect: NSRect(x: 0, y: 0, width: 218, height: 296), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        contextPanel = BoardPanel(contentRect: NSRect(x: 0, y: 0, width: 222, height: 336), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         contextPanel.isOpaque = false
         contextPanel.backgroundColor = .clear
         contextPanel.hasShadow = true
@@ -531,10 +605,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildMenu()
     }
 
+    @objc private func dockRightFromMenu() {
+        if state.petHiddenInMenuBar { togglePetVisibility() }
+        state.setDockedEdge(.right, announce: true)
+    }
+
+    @objc private func dockLeftFromMenu() {
+        if state.petHiddenInMenuBar { togglePetVisibility() }
+        state.setDockedEdge(.left, announce: true)
+    }
+
     @objc private func resetPetPosition() {
         behaviorEngine?.stopCurrentWalk()
+        if state.dockedEdge != .none {
+            state.setDockedEdge(.none, announce: false)
+        }
         let vis = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let origin = NSPoint(x: vis.maxX - petWindow.frame.width - 20, y: vis.minY + 14)
+        let origin = NSPoint(x: vis.maxX - petWindow.frame.width - 24, y: vis.minY + 14)
         petWindow.setFrameOrigin(origin)
         UserDefaults.standard.set(origin.x, forKey: "pet_pos_x")
         UserDefaults.standard.set(origin.y, forKey: "pet_pos_y")

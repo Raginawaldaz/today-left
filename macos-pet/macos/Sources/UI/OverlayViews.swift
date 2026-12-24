@@ -134,6 +134,20 @@ struct PetContextCardView: View {
             }
 
             HStack(spacing: 6) {
+                Text("贴边")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundColor(CreamTheme.muted)
+                Spacer()
+                dockPill("左边探头", edge: .left)
+                dockPill("桌面", edge: .none)
+                dockPill("右边探头", edge: .right)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(CreamTheme.subtleBg)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            HStack(spacing: 6) {
                 Text("大小")
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundColor(CreamTheme.muted)
@@ -188,6 +202,20 @@ struct PetContextCardView: View {
             .background(CreamTheme.headerBg)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CreamTheme.border.opacity(0.8), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dockPill(_ label: String, edge: DockEdge) -> some View {
+        let selected = state.dockedEdge == edge
+        return Button(action: { state.setDockedEdge(edge) }) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundColor(selected ? .white : CreamTheme.ink)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(selected ? CreamTheme.sky : Color.white)
+                .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }
