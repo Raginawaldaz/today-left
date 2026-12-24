@@ -8,12 +8,16 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Protocol
 
 import uvicorn
 import webview
+from webview.window import Window
 
 from app.logging_setup import get_logger, is_debug, setup_logging
 from app.main import app
+from app.paths import icon_path
+from app.tray import TrayIcon
 
 WEEKLY_EXPORT_SUFFIX = ".txt"
 
@@ -141,21 +145,123 @@ class DesktopApi:
         return {"ok": True, "path": selected}
 
 
+class DesktopWindow(Protocol):
+    """关闭到托盘时需要的窗口操作。"""
+
+    def hide(self) -> None:
+        """隐藏窗口。"""
+
+    def show(self) -> None:
+        """显示窗口。"""
+
+    def restore(self) -> None:
+        """从最小化恢复窗口。"""
+
+    def destroy(self) -> None:
+        """销毁窗口。"""
+
+
+class CloseToTraySession:
+    """把窗口关闭改成隐藏；只有明确退出时才真正关闭。"""
+
+    def __init__(self, window: DesktopWindow) -> None:
+        self._window = window
+        self._allow_exit = False
+        self.tray_ready = False
+
+    def handle_closing(self) -> bool | None:
+        """处理关闭请求。返回 False 表示取消关闭。"""
+        if self._allow_exit or not self.tray_ready:
+            return None
+        try:
+            self._window.hide()
+        except Exception:
+            get_logger().exception("desktop_hide_failed")
+            return None
+        return False
+
+    def show_window(self) -> None:
+        """重新显示并恢复窗口。"""
+        try:
+            self._window.show()
+            self._window.restore()
+        except Exception:
+            get_logger().exception("desktop_show_failed")
+
+    def quit_app(self) -> None:
+        """允许退出并销毁窗口。"""
+        self._allow_exit = True
+        try:
+            self._window.destroy()
+        except Exception:
+            self._allow_exit = False
+            get_logger().exception("desktop_quit_failed")
+
+
+def bind_close_to_tray(window: Window) -> CloseToTraySession:
+    """拦截关闭并挂上托盘图标。"""
+    session = CloseToTraySession(window)
+    tray = TrayIcon(icon_path(), session.show_window, session.quit_app)
+
+    def on_before_show() -> None:
+        try:
+            tray.start()
+        except Exception:
+            get_logger().exception("desktop_tray_start_failed")
+            session.tray_ready = False
+            return
+        session.tray_ready = tray.is_running
+
+    def on_closing() -> bool | None:
+        result = session.handle_closing()
+        if result is False:
+            return False
+        _stop_tray(tray)
+        return result
+
+    def on_closed() -> None:
+        _stop_tray(tray)
+
+    window.events.before_show += on_before_show
+    window.events.closing += on_closing
+    window.events.closed += on_closed
+    return session
+
+
+def _stop_tray(tray: TrayIcon) -> None:
+    try:
+        tray.stop()
+    except Exception:
+        get_logger().exception("desktop_tray_stop_failed")
+
+
 def run_desktop(port: int = 0, debug: bool = False) -> None:
     setup_logging(debug=debug)
     chosen = port or find_free_port()
     server = start_server(chosen)
     try:
-        webview.create_window(
+        window = webview.create_window(
             "today-left",
             f"http://127.0.0.1:{chosen}/",
             js_api=DesktopApi(),
             width=1180,
             height=780,
         )
-        webview.start()
+        if window is None:
+            raise RuntimeError("桌面窗口创建失败")
+        bind_close_to_tray(window)
+        _start_webview()
     except Exception:
         get_logger().exception("desktop_window_failed")
         raise
     finally:
         server.should_exit = True
+
+
+def _start_webview() -> None:
+    icon = icon_path()
+    if icon.is_file():
+        webview.start(icon=str(icon.resolve()))
+        return
+    get_logger().error("desktop_icon_missing path=%s", icon)
+    webview.start()

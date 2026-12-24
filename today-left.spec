@@ -9,7 +9,7 @@ a = Analysis(
     ["run.py"],
     pathex=[],
     binaries=webview_binaries + crypto_binaries,
-    datas=[("app/static", "static"), *webview_datas, *crypto_datas],
+    datas=[("app/static", "static"), ("app/icon.ico", "."), *webview_datas, *crypto_datas],
     hiddenimports=[
         "uvicorn.logging",
         "uvicorn.loops",
@@ -23,6 +23,7 @@ a = Analysis(
         "uvicorn.lifespan.on",
         "app.main",
         "app.desktop",
+        "app.tray",
         *webview_hidden,
         *crypto_hidden,
     ],
@@ -46,4 +47,5 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
+    icon="app/icon.ico",
 )

@@ -11,6 +11,7 @@ DATA_DIR_NAME = "data"
 APP_DIR_NAME = "app"
 RUN_FILE_NAME = "run.py"
 PROJECT_DIR_NAME = "today-left"
+ICON_FILE_NAME = "icon.ico"
 REMEMBER_APP_NAME = "today-left"
 REMEMBER_FILE_NAME = "data_dir.txt"
 SYSTEM_DRIVE_LETTER = "C"
@@ -38,6 +39,11 @@ def resource_dir() -> Path:
 def static_dir() -> Path:
     """返回前端静态文件目录。"""
     return resource_dir() / "static"
+
+
+def icon_path() -> Path:
+    """返回窗口、托盘和打包使用的图标路径。"""
+    return resource_dir() / ICON_FILE_NAME
 
 
 def project_root() -> Path:
