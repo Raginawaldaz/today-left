@@ -1,31 +1,82 @@
-"""Windows 透明小羊窗口：按任务状态换表情，并显示可穿透的状态气泡。"""
+"""Windows 透明小羊窗口：按任务状态和动作变形绘制，并显示可穿透的状态气泡。"""
 
 from __future__ import annotations
 
 import json
+import math
+import random
 import sys
+import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from app.logging_setup import get_logger
 from app.paths import data_dir, pet_state_path, static_dir
+from app.pet_motion import (
+    ACTION_DANCE,
+    ACTION_EAT,
+    ACTION_HAPPY,
+    ACTION_IDLE,
+    ACTION_PETTED,
+    ACTION_SLEEP,
+    ACTION_SPIN,
+    ACTION_STRETCH,
+    ACTION_WALK,
+    BEHAVIOR_DANCE,
+    BEHAVIOR_EAT,
+    BEHAVIOR_FLIP,
+    BEHAVIOR_SLEEP,
+    BEHAVIOR_SPIN,
+    BEHAVIOR_STRETCH,
+    BEHAVIOR_WALK,
+    HOVER_SCALE,
+    SPRITE_DRAFT,
+    SPRITE_HAPPY,
+    SPRITE_IDLE,
+    SPRITE_URGENT,
+    cake_overlay,
+    choose_idle_behavior,
+    effective_action,
+    has_urgent_work,
+    jump_offset,
+    land_factor,
+    motion_frame,
+    particle_overlay,
+    should_stretch_while_sleeping,
+    sleep_marks,
+    smoothstep,
+    stroll_target_x,
+    walk_puff,
+)
 
 WINDOWS_PLATFORM = "win32"
 PET_SIZE = 84
-PET_PAD = 8
+PET_PAD = 22
 PET_WINDOW_SIZE = PET_SIZE + PET_PAD * 2
 BUBBLE_WIDTH = 220
 BUBBLE_HEIGHT = 36
 SCREEN_MARGIN = 16
 DRAG_THRESHOLD = 4
 REFRESH_MS = 1500
-HAPPY_HOLD_MS = 1800
+ANIM_MS = 33
+STROLL_STEP_MS = 30
+WELCOME_DELAY_MS = 350
+BEHAVIOR_MIN_S = 6.0
+BEHAVIOR_MAX_S = 12.5
+RUB_DISTANCE = 115.0
+RUB_WINDOW_S = 0.85
+RUB_COOLDOWN_S = 2.6
+SLEEP_BUBBLE_S = 2.0
+EAT_SPARK_S = 1.1
+EAT_CHEW_BUBBLE_S = 2.3
+EAT_DONE_S = 3.9
+DRAG_TILT_SCALE = 1.4
+DRAG_TILT_MAX = 24.0
+PARTICLE_LIFE_PAD = 0.2
+STROLL_EDGE = 6
 ALPHA_HIT_MIN = 16
-SPRITE_IDLE = "sheep_idle"
-SPRITE_HAPPY = "sheep_happy"
-SPRITE_URGENT = "sheep_urgent"
-SPRITE_DRAFT = "sheep_draft"
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
 WS_EX_TRANSPARENT = 0x00000020
@@ -39,6 +90,24 @@ HTTRANSPARENT = -1
 DIB_RGB_COLORS = 0
 BI_RGB = 0
 LOGGED_OUT_BUBBLE = "请先登录"
+PETTED_LINES = (
+    "咩哈哈~ 摸头好舒服!",
+    "再挠挠下巴嘛~",
+    "被顺毛了，干劲 +100!",
+    "呼噜呼噜~ 最喜欢你!",
+)
+
+
+@dataclass
+class _Particle:
+    """一颗上浮粒子的出生时间和轨迹。"""
+
+    symbol: str
+    start: float
+    offset_x: float
+    drift_x: float
+    rise: float
+    duration: float
 
 
 def sprite_dir() -> Path:
@@ -58,6 +127,23 @@ def bubble_text(snapshot: dict[str, Any]) -> str | None:
     if remaining > 0:
         return f"还差 {remaining} 件"
     return None
+
+
+def display_bubble(
+    snapshot: dict[str, Any],
+    *,
+    reaction: str | None = None,
+    dragging: bool = False,
+    sleeping: bool = False,
+) -> str | None:
+    """反应气泡优先；拖拽时提示飞起来；睡觉时不显示任务气泡。"""
+    if dragging:
+        return "呀~ 飞起来啦!"
+    if reaction:
+        return reaction
+    if sleeping:
+        return None
+    return bubble_text(snapshot)
 
 
 def sprite_name(snapshot: dict[str, Any], *, happy: bool = False) -> str:
@@ -87,11 +173,17 @@ def clamp_origin(x: int, y: int, width: int, height: int, area: tuple[int, int, 
 
 
 def _default_pet_state() -> dict[str, Any]:
-    return {"hidden": False, "x": None, "y": None, "enabled": True}
+    return {
+        "hidden": False,
+        "x": None,
+        "y": None,
+        "enabled": True,
+        "stroll_enabled": True,
+    }
 
 
 def load_pet_state() -> dict[str, Any]:
-    """读取桌宠位置、显隐和是否启用；文件缺失或损坏时返回默认值。"""
+    """读取桌宠位置、显隐、启用和自主散步开关；文件缺失或损坏时返回默认值。"""
     path = pet_state_path()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -102,11 +194,13 @@ def load_pet_state() -> dict[str, Any]:
     x = payload.get("x")
     y = payload.get("y")
     enabled = payload.get("enabled")
+    stroll = payload.get("stroll_enabled")
     return {
         "hidden": bool(payload.get("hidden")),
         "x": int(x) if isinstance(x, int) else None,
         "y": int(y) if isinstance(y, int) else None,
         "enabled": True if enabled is None else bool(enabled),
+        "stroll_enabled": True if stroll is None else bool(stroll),
     }
 
 
@@ -116,14 +210,18 @@ def save_pet_state(
     x: int | None,
     y: int | None,
     enabled: bool | None = None,
+    stroll_enabled: bool | None = None,
 ) -> None:
-    """把桌宠位置、显隐和启用状态写入 data/pet.json。"""
+    """把桌宠位置、显隐、启用和自主散步开关写入 data/pet.json。"""
     current = load_pet_state()
     payload = {
         "hidden": bool(hidden),
         "x": x,
         "y": y,
         "enabled": current["enabled"] if enabled is None else bool(enabled),
+        "stroll_enabled": (
+            current["stroll_enabled"] if stroll_enabled is None else bool(stroll_enabled)
+        ),
     }
     path = pet_state_path()
     try:
@@ -146,12 +244,13 @@ def set_pet_enabled(enabled: bool) -> bool:
         x=state["x"],
         y=state["y"],
         enabled=bool(enabled),
+        stroll_enabled=bool(state["stroll_enabled"]),
     )
     return pet_enabled()
 
 
 class WindowsPet:
-    """在桌面上显示可拖动的透明小羊，并把点击交给调用方。"""
+    """在桌面上显示可拖动、会做动作的透明小羊，并把点击交给调用方。"""
 
     def __init__(
         self,
@@ -169,17 +268,48 @@ class WindowsPet:
         self._pet_form: Any = None
         self._bubble_form: Any = None
         self._timer: Any = None
-        self._happy_timer: Any = None
+        self._anim_timer: Any = None
+        self._behavior_timer: Any = None
+        self._stroll_timer: Any = None
+        self._welcome_timer: Any = None
+        self._stroll_item: Any = None
         self._sprites: dict[str, Any] = {}
         self._hidden = False
-        self._happy = False
         self._dragging = False
         self._moved = False
+        self._hovered = False
+        self._card_open = False
+        self._menu_open = False
+        self._facing_left = False
+        self._stroll_enabled = True
         self._drag_origin = (0, 0)
         self._press_screen = (0, 0)
+        self._last_mouse = (0, 0)
         self._last_done = 0
+        self._snapshot: dict[str, Any] = {"logged_in": False, "detail": LOGGED_OUT_BUBBLE}
+        self._current_action = ACTION_IDLE
+        self._action_started = 0.0
+        self._action_until: float | None = None
+        self._jump_started = -10.0
+        self._land_started = -10.0
+        self._drag_tilt = 0.0
+        self._reaction: str | None = None
+        self._reaction_until = 0.0
+        self._sleep_bubble_until = 0.0
+        self._eat_stage = 0
+        self._particles: list[_Particle] = []
+        self._rub_distance = 0.0
+        self._rub_window_started = 0.0
+        self._last_petted = 0.0
+        self._last_rub_point: tuple[int, int] | None = None
+        self._stroll_start_x = 0
+        self._stroll_target_x = 0
+        self._stroll_y = 0
+        self._stroll_steps = 1
+        self._stroll_step = 0
         self._bitmap: Any = None
         self._bubble_bitmap: Any = None
+        self._last_bubble: str | None = None
 
     @property
     def is_running(self) -> bool:
@@ -220,6 +350,12 @@ class WindowsPet:
             return
         _invoke_on_ui(self._refresh_winforms)
 
+    def set_card_open(self, opened: bool) -> None:
+        """卡片打开时暂停自主散步和动作。"""
+        self._card_open = bool(opened)
+        if self._card_open:
+            _invoke_on_ui(self._stop_walk)
+
     def _start_winforms(self) -> None:
         if self._pet_form is not None:
             return
@@ -227,6 +363,7 @@ class WindowsPet:
         self._load_sprites(drawing)
         state = load_pet_state()
         self._hidden = bool(state["hidden"])
+        self._stroll_enabled = bool(state["stroll_enabled"])
         area = _work_area(winforms)
         default_x = area[2] - PET_WINDOW_SIZE - SCREEN_MARGIN
         default_y = area[3] - PET_WINDOW_SIZE - SCREEN_MARGIN
@@ -235,19 +372,31 @@ class WindowsPet:
         x, y = clamp_origin(x, y, PET_WINDOW_SIZE, PET_WINDOW_SIZE, area)
         self._bubble_form = self._build_bubble_form(winforms)
         self._pet_form = self._build_pet_form(winforms, x, y)
-        self._timer = winforms.Timer()
-        self._timer.Interval = REFRESH_MS
-        self._timer.Tick += self._on_tick
-        self._timer.Start()
+        self._timer = self._make_timer(winforms, REFRESH_MS, self._on_tick)
+        self._anim_timer = self._make_timer(winforms, ANIM_MS, self._on_anim)
+        self._behavior_timer = self._make_timer(
+            winforms, self._behavior_delay_ms(), self._on_behavior, once=True
+        )
+        self._welcome_timer = self._make_timer(
+            winforms, WELCOME_DELAY_MS, self._on_welcome, once=True
+        )
         self._apply_hidden(self._hidden)
         self._refresh_winforms()
 
     def _stop_winforms(self) -> None:
         self._persist_state()
-        self._stop_timer(self._timer)
-        self._stop_timer(self._happy_timer)
+        self._stop_walk()
+        for timer in (
+            self._timer,
+            self._anim_timer,
+            self._behavior_timer,
+            self._welcome_timer,
+        ):
+            self._stop_timer(timer)
         self._timer = None
-        self._happy_timer = None
+        self._anim_timer = None
+        self._behavior_timer = None
+        self._welcome_timer = None
         self._close_form(self._bubble_form)
         self._close_form(self._pet_form)
         self._bubble_form = None
@@ -262,12 +411,14 @@ class WindowsPet:
         self._sprites = {}
 
     def _apply_hidden(self, hidden: bool) -> None:
+        was_hidden = self._hidden
         self._hidden = bool(hidden)
         pet = self._pet_form
         bubble = self._bubble_form
         if pet is None:
             return
         if self._hidden:
+            self._stop_walk()
             pet.Hide()
             if bubble is not None:
                 bubble.Hide()
@@ -276,6 +427,8 @@ class WindowsPet:
             if self._bitmap is not None:
                 _update_layered(pet, self._bitmap)
             self._sync_bubble()
+            if was_hidden:
+                self._trigger_spin("咩~ 我回来啦!", duration=2.2, symbols=["✨", "❤️"])
         self._persist_state()
 
     def _refresh_winforms(self) -> None:
@@ -284,29 +437,13 @@ class WindowsPet:
         snapshot = self._load_snapshot()
         done_today = int((snapshot.get("counts") or {}).get("done_today") or 0)
         if snapshot.get("logged_in") and done_today > self._last_done:
-            self._flash_happy()
+            self._trigger_spin("太棒啦! 完成 +1 🎉", duration=2.4, symbols=["🎉", "✨", "⭐"])
         if snapshot.get("logged_in"):
             self._last_done = done_today
-        self._paint_pet(sprite_name(snapshot, happy=self._happy))
-        self._paint_bubble(bubble_text(snapshot))
+        self._snapshot = snapshot
+        self._paint_frame()
+        self._refresh_bubble()
         self._sync_bubble()
-
-    def _flash_happy(self) -> None:
-        winforms, _drawing = _load_winforms()
-        self._happy = True
-        self._stop_timer(self._happy_timer)
-        timer = winforms.Timer()
-        timer.Interval = HAPPY_HOLD_MS
-
-        def on_tick(_sender: object, _args: object) -> None:
-            self._happy = False
-            self._stop_timer(timer)
-            self._happy_timer = None
-            self._refresh_winforms()
-
-        timer.Tick += on_tick
-        timer.Start()
-        self._happy_timer = timer
 
     def _build_pet_form(self, winforms: Any, x: int, y: int) -> Any:
         form = _layered_form(winforms)
@@ -317,7 +454,31 @@ class WindowsPet:
         form.MouseDown += self._on_mouse_down
         form.MouseMove += self._on_mouse_move
         form.MouseUp += self._on_mouse_up
+        form.MouseEnter += self._on_mouse_enter
+        form.MouseLeave += self._on_mouse_leave
+        form.ContextMenuStrip = self._build_menu(winforms)
+        form.Show()
+        _apply_layered_style(form, click_through=False)
+        return form
+
+    def _build_menu(self, winforms: Any) -> Any:
         menu = winforms.ContextMenuStrip()
+        items = (
+            ("摸头", self._trigger_petted),
+            ("喂食", self._trigger_eat),
+            ("跳舞", self._trigger_dance),
+            ("打盹", self._trigger_sleep),
+        )
+        for label, handler in items:
+            entry = winforms.ToolStripMenuItem(label)
+            entry.Click += lambda _s, _e, action=handler: action()
+            menu.Items.Add(entry)
+        stroll_item = winforms.ToolStripMenuItem("自主散步")
+        stroll_item.Checked = self._stroll_enabled
+        stroll_item.Click += lambda _s, _e: self._toggle_stroll()
+        menu.Items.Add(stroll_item)
+        self._stroll_item = stroll_item
+        menu.Items.Add(winforms.ToolStripSeparator())
         open_item = winforms.ToolStripMenuItem("打开主窗口")
         hide_item = winforms.ToolStripMenuItem("隐藏小羊")
         quit_item = winforms.ToolStripMenuItem("退出")
@@ -327,10 +488,9 @@ class WindowsPet:
         menu.Items.Add(open_item)
         menu.Items.Add(hide_item)
         menu.Items.Add(quit_item)
-        form.ContextMenuStrip = menu
-        form.Show()
-        _apply_layered_style(form, click_through=False)
-        return form
+        menu.Opening += lambda _s, _e: self._set_menu_open(True)
+        menu.Closed += lambda _s, _e: self._set_menu_open(False)
+        return menu
 
     def _build_bubble_form(self, winforms: Any) -> Any:
         form = _layered_form(winforms)
@@ -347,21 +507,31 @@ class WindowsPet:
         form = self._pet_form
         self._dragging = True
         self._moved = False
+        self._drag_tilt = 0.0
         self._drag_origin = (int(args.X), int(args.Y))
         self._press_screen = (int(form.Left) + int(args.X), int(form.Top) + int(args.Y))
+        self._last_mouse = self._press_screen
 
     def _on_mouse_move(self, _sender: object, args: object) -> None:
-        if not self._dragging:
-            return
-        winforms, _drawing = _load_winforms()
         form = self._pet_form
+        if form is None:
+            return
         screen_x = int(form.Left) + int(args.X)
         screen_y = int(form.Top) + int(args.Y)
+        if not self._dragging:
+            self._track_rub(screen_x, screen_y)
+            return
+        winforms, _drawing = _load_winforms()
         dx = screen_x - self._press_screen[0]
         dy = screen_y - self._press_screen[1]
         if abs(dx) < DRAG_THRESHOLD and abs(dy) < DRAG_THRESHOLD and not self._moved:
             return
+        if not self._moved:
+            self._stop_walk()
         self._moved = True
+        velocity = screen_x - self._last_mouse[0]
+        self._last_mouse = (screen_x, screen_y)
+        self._drag_tilt = max(-DRAG_TILT_MAX, min(DRAG_TILT_MAX, -velocity * DRAG_TILT_SCALE))
         next_x = int(form.Left) + int(args.X) - self._drag_origin[0]
         next_y = int(form.Top) + int(args.Y) - self._drag_origin[1]
         next_x, next_y = clamp_origin(
@@ -369,8 +539,8 @@ class WindowsPet:
         )
         form.Left = next_x
         form.Top = next_y
-        if self._bitmap is not None:
-            _update_layered(form, self._bitmap)
+        self._paint_frame()
+        self._refresh_bubble()
         self._sync_bubble()
 
     def _on_mouse_up(self, _sender: object, args: object) -> None:
@@ -380,15 +550,64 @@ class WindowsPet:
         dragged = self._moved
         self._dragging = False
         self._moved = False
+        self._drag_tilt = 0.0
         self._persist_state()
-        if not dragged:
-            self._on_toggle_card()
+        if dragged:
+            self._land_started = time.monotonic()
+            self._refresh_bubble()
+            return
+        self._stop_walk()
+        self._wake_if_sleeping()
+        self._on_toggle_card()
+
+    def _on_mouse_enter(self, _sender: object, _args: object) -> None:
+        self._hovered = True
+        self._stop_walk()
+        self._wake_if_sleeping()
+
+    def _on_mouse_leave(self, _sender: object, _args: object) -> None:
+        self._hovered = False
+        self._last_rub_point = None
+        self._rub_distance = 0.0
 
     def _on_tick(self, _sender: object, _args: object) -> None:
         try:
             self._refresh_winforms()
         except Exception:
             get_logger().exception("pet_refresh_failed")
+
+    def _on_anim(self, _sender: object, _args: object) -> None:
+        try:
+            if self._hidden or self._pet_form is None:
+                return
+            self._advance_actions()
+            self._paint_frame()
+            self._refresh_bubble()
+            self._sync_bubble()
+        except Exception:
+            get_logger().exception("pet_anim_failed")
+
+    def _on_welcome(self, _sender: object, _args: object) -> None:
+        if self._hidden:
+            return
+        self._perform_action(
+            ACTION_HAPPY,
+            bubble="咩~ 懒羊羊来啦!",
+            duration=2.0,
+            jump=True,
+            symbols=["✨"],
+        )
+
+    def _on_behavior(self, _sender: object, _args: object) -> None:
+        try:
+            self._tick_behavior()
+        except Exception:
+            get_logger().exception("pet_behavior_failed")
+        timer = self._behavior_timer
+        if timer is None:
+            return
+        timer.Interval = self._behavior_delay_ms()
+        timer.Start()
 
     def _sync_bubble(self) -> None:
         pet = self._pet_form
@@ -414,16 +633,24 @@ class WindowsPet:
         if self._bubble_bitmap is not None:
             _update_layered(bubble, self._bubble_bitmap)
 
-    def _paint_pet(self, name: str) -> None:
+    def _paint_frame(self) -> None:
         drawing = _load_winforms()[1]
-        sprite = self._sprites.get(name) or self._sprites.get(SPRITE_IDLE)
-        if sprite is None or self._pet_form is None:
+        if self._pet_form is None:
             return
         canvas = drawing.Bitmap(PET_WINDOW_SIZE, PET_WINDOW_SIZE, drawing.Imaging.PixelFormat.Format32bppArgb)
         graphics = drawing.Graphics.FromImage(canvas)
         graphics.Clear(drawing.Color.Transparent)
         graphics.InterpolationMode = drawing.Drawing2D.InterpolationMode.HighQualityBicubic
-        graphics.DrawImage(sprite, PET_PAD, PET_PAD, PET_SIZE, PET_SIZE)
+        graphics.SmoothingMode = drawing.Drawing2D.SmoothingMode.AntiAlias
+        now = time.monotonic()
+        action = effective_action(
+            self._snapshot, current_action=self._current_action, dragging=self._moved
+        )
+        elapsed = max(0.0, now - self._action_started)
+        frame = motion_frame(action, now, elapsed, float(PET_SIZE), drag_tilt=self._drag_tilt)
+        self._draw_shadow(graphics, drawing, action, frame)
+        self._draw_sprite(graphics, frame, now)
+        self._draw_overlays(graphics, drawing, action, now, elapsed)
         graphics.Dispose()
         self._present(self._pet_form, canvas, "_bitmap")
 
@@ -482,7 +709,12 @@ class WindowsPet:
         form = self._pet_form
         x = int(form.Left) if form is not None else None
         y = int(form.Top) if form is not None else None
-        save_pet_state(hidden=self._hidden, x=x, y=y)
+        save_pet_state(
+            hidden=self._hidden,
+            x=x,
+            y=y,
+            stroll_enabled=self._stroll_enabled,
+        )
 
     def _dispose_bitmap(self, slot: str) -> None:
         bitmap = getattr(self, slot)
@@ -493,6 +725,423 @@ class WindowsPet:
             bitmap.Dispose()
         except Exception:
             get_logger().exception("pet_bitmap_dispose_failed")
+
+    def _perform_action(
+        self,
+        action: str,
+        *,
+        bubble: str | None = None,
+        duration: float | None = 3.2,
+        jump: bool = False,
+        symbols: list[str] | None = None,
+    ) -> None:
+        now = time.monotonic()
+        self._current_action = action
+        self._action_started = now
+        self._action_until = None if duration is None else now + duration
+        self._eat_stage = 0
+        if jump:
+            self._jump_started = now
+        if symbols:
+            self._spawn_particles(symbols, count=4)
+        if bubble:
+            hold = 2.8 if duration is None else duration
+            self._show_reaction(bubble, hold)
+        if action == ACTION_SLEEP:
+            self._sleep_bubble_until = now + SLEEP_BUBBLE_S
+
+    def _show_reaction(self, text: str, duration: float) -> None:
+        self._reaction = text
+        self._reaction_until = time.monotonic() + duration
+
+    def _spawn_particles(self, symbols: list[str], count: int = 3) -> None:
+        now = time.monotonic()
+        for index in range(count):
+            symbol = symbols[index % len(symbols)]
+            self._particles.append(
+                _Particle(
+                    symbol=symbol,
+                    start=now + index * 0.12,
+                    offset_x=random.uniform(-20.0, 20.0),
+                    drift_x=random.uniform(-14.0, 14.0),
+                    rise=random.uniform(24.0, 44.0),
+                    duration=random.uniform(0.95, 1.4),
+                )
+            )
+
+    def _trigger_petted(self) -> None:
+        self._stop_walk()
+        self._perform_action(
+            ACTION_PETTED,
+            bubble=random.choice(PETTED_LINES),
+            duration=2.6,
+            jump=True,
+            symbols=["❤️", "✨", "💕"],
+        )
+
+    def _trigger_eat(self) -> None:
+        self._stop_walk()
+        self._perform_action(
+            ACTION_EAT,
+            bubble="啊呜~ 吃小蛋糕!",
+            duration=5.2,
+            symbols=["✨"],
+        )
+
+    def _trigger_stretch(self) -> None:
+        self._perform_action(
+            ACTION_STRETCH,
+            bubble="哈啊~ 伸个大懒腰!",
+            duration=2.4,
+            symbols=["✨"],
+        )
+
+    def _trigger_spin(
+        self,
+        bubble: str | None = "转圈圈~ 咩!",
+        duration: float = 1.5,
+        symbols: list[str] | None = None,
+    ) -> None:
+        self._stop_walk()
+        self._perform_action(
+            ACTION_SPIN,
+            bubble=bubble,
+            duration=duration,
+            jump=True,
+            symbols=symbols or ["✨", "⭐", "🎵"],
+        )
+
+    def _trigger_dance(self) -> None:
+        self._stop_walk()
+        self._perform_action(
+            ACTION_DANCE,
+            bubble="♪ 哒哒哒 跳支舞 ♪",
+            duration=3.8,
+            jump=True,
+            symbols=["🎵", "🎶", "✨"],
+        )
+
+    def _trigger_sleep(self) -> None:
+        self._stop_walk()
+        self._perform_action(ACTION_SLEEP, bubble="困困的... 眯一会儿", duration=None)
+
+    def _wake_if_sleeping(self) -> None:
+        if self._current_action != ACTION_SLEEP:
+            return
+        self._perform_action(
+            ACTION_HAPPY,
+            bubble="咩?! 我没睡着!",
+            duration=1.8,
+            jump=True,
+            symbols=["✨"],
+        )
+
+    def _toggle_stroll(self) -> None:
+        self._stroll_enabled = not self._stroll_enabled
+        if self._stroll_item is not None:
+            self._stroll_item.Checked = self._stroll_enabled
+        self._persist_state()
+        if self._stroll_enabled:
+            self._perform_action(
+                ACTION_HAPPY,
+                bubble="可以去桌面散步啦~",
+                duration=2.0,
+                jump=True,
+            )
+            return
+        self._stop_walk()
+        self._perform_action(ACTION_IDLE, bubble="好嘞，安静蹲守~", duration=2.0)
+
+    def _advance_actions(self) -> None:
+        now = time.monotonic()
+        if self._action_until is not None and now >= self._action_until:
+            self._current_action = ACTION_IDLE
+            self._action_until = None
+        if self._reaction is not None and now >= self._reaction_until:
+            self._reaction = None
+        if self._current_action == ACTION_SLEEP and now >= self._sleep_bubble_until:
+            if self._reaction == "困困的... 眯一会儿":
+                self._reaction = None
+        self._advance_eat(now)
+        cutoff = now - PARTICLE_LIFE_PAD
+        self._particles = [
+            particle
+            for particle in self._particles
+            if cutoff - particle.start <= particle.duration
+        ]
+
+    def _advance_eat(self, now: float) -> None:
+        if self._current_action != ACTION_EAT:
+            return
+        elapsed = now - self._action_started
+        if self._eat_stage < 1 and elapsed >= EAT_SPARK_S:
+            self._eat_stage = 1
+            self._spawn_particles(["✨", "·"], count=3)
+        if self._eat_stage < 2 and elapsed >= EAT_CHEW_BUBBLE_S:
+            self._eat_stage = 2
+            self._show_reaction("嚼嚼嚼~ 真香!", 1.6)
+            self._spawn_particles(["✨", "·"], count=3)
+        if self._eat_stage < 3 and elapsed >= EAT_DONE_S:
+            self._eat_stage = 3
+            self._show_reaction("吃光光啦! 满足~", 1.5)
+            self._jump_started = now
+            self._spawn_particles(["❤️", "✨", "⭐"], count=4)
+
+    def _refresh_bubble(self) -> None:
+        sleeping = self._current_action == ACTION_SLEEP and not self._moved
+        text = display_bubble(
+            self._snapshot,
+            reaction=self._reaction,
+            dragging=self._moved,
+            sleeping=sleeping,
+        )
+        if text == self._last_bubble and (text is None or self._bubble_bitmap is not None):
+            return
+        self._last_bubble = text
+        self._paint_bubble(text)
+
+    def _draw_shadow(self, graphics: Any, drawing: Any, action: str, frame: Any) -> None:
+        if action == ACTION_SLEEP:
+            brush = drawing.SolidBrush(drawing.Color.FromArgb(235, 255, 255, 255))
+            graphics.FillEllipse(
+                brush,
+                PET_WINDOW_SIZE * 0.18,
+                PET_WINDOW_SIZE - 18,
+                PET_SIZE * 0.78,
+                PET_SIZE * 0.17,
+            )
+            brush.Dispose()
+            return
+        alpha = 12 if self._moved else 38
+        brush = drawing.SolidBrush(drawing.Color.FromArgb(alpha, 0, 0, 0))
+        width = max(PET_SIZE * 0.36, PET_SIZE * 0.60 + frame.offset_y * 0.5)
+        graphics.FillEllipse(
+            brush,
+            (PET_WINDOW_SIZE - width) / 2.0,
+            PET_WINDOW_SIZE - 16,
+            width,
+            max(6.0, PET_SIZE * 0.085),
+        )
+        brush.Dispose()
+
+    def _draw_sprite(self, graphics: Any, frame: Any, now: float) -> None:
+        sprite = self._sprites.get(frame.sprite) or self._sprites.get(SPRITE_IDLE)
+        if sprite is None:
+            return
+        land = land_factor(now - self._land_started)
+        hover = HOVER_SCALE if self._hovered and not self._moved else 1.0
+        scale_x = frame.scale_x * (1.0 + land * 0.20) * hover
+        scale_y = frame.scale_y * (1.0 - land * 0.18) * hover
+        spin = math.cos(math.radians(frame.spin_deg_y))
+        facing = -1.0 if self._facing_left else 1.0
+        jump = jump_offset(now - self._jump_started, float(PET_SIZE))
+        tilt = self._drag_tilt if self._moved else frame.tilt_deg
+        center_x = PET_WINDOW_SIZE / 2.0 + frame.offset_x
+        feet_y = PET_WINDOW_SIZE - PET_PAD + frame.offset_y + jump
+        state = graphics.Save()
+        graphics.TranslateTransform(center_x, feet_y)
+        graphics.RotateTransform(float(tilt))
+        graphics.ScaleTransform(facing * scale_x * spin, scale_y)
+        graphics.DrawImage(sprite, -PET_SIZE / 2.0, -float(PET_SIZE), float(PET_SIZE), float(PET_SIZE))
+        graphics.Restore(state)
+
+    def _draw_overlays(
+        self,
+        graphics: Any,
+        drawing: Any,
+        action: str,
+        now: float,
+        elapsed: float,
+    ) -> None:
+        origin_x = PET_WINDOW_SIZE / 2.0
+        origin_y = PET_WINDOW_SIZE - PET_PAD
+        if action == ACTION_EAT:
+            cake = cake_overlay(elapsed, float(PET_SIZE), facing_left=self._facing_left)
+            if cake is not None:
+                self._draw_overlay(graphics, drawing, cake, origin_x, origin_y)
+        if action == ACTION_WALK:
+            puff = walk_puff(now, float(PET_SIZE), facing_left=self._facing_left)
+            self._draw_overlay(graphics, drawing, puff, origin_x, origin_y)
+        if action == ACTION_SLEEP:
+            for mark in sleep_marks(now, float(PET_SIZE)):
+                self._draw_overlay(
+                    graphics,
+                    drawing,
+                    mark,
+                    origin_x,
+                    origin_y,
+                    color=(191, 99, 102, 241),
+                )
+        for particle in self._particles:
+            overlay = particle_overlay(
+                particle.symbol,
+                now - particle.start,
+                particle.duration,
+                particle.offset_x,
+                particle.drift_x,
+                particle.rise,
+                float(PET_SIZE),
+            )
+            if overlay is not None:
+                self._draw_overlay(graphics, drawing, overlay, origin_x, origin_y)
+
+    def _draw_overlay(
+        self,
+        graphics: Any,
+        drawing: Any,
+        overlay: Any,
+        origin_x: float,
+        origin_y: float,
+        color: tuple[int, int, int, int] = (255, 29, 25, 20),
+    ) -> None:
+        if overlay.opacity <= 0.02 or overlay.scale <= 0.02:
+            return
+        alpha = max(0, min(255, int(overlay.opacity * color[0])))
+        font = drawing.Font("Segoe UI Emoji", float(overlay.font_size) * overlay.scale)
+        brush = drawing.SolidBrush(drawing.Color.FromArgb(alpha, color[1], color[2], color[3]))
+        state = graphics.Save()
+        graphics.TranslateTransform(origin_x + overlay.offset_x, origin_y + overlay.offset_y)
+        graphics.RotateTransform(float(overlay.rotation))
+        graphics.DrawString(overlay.text, font, brush, 0.0, 0.0)
+        graphics.Restore(state)
+        font.Dispose()
+        brush.Dispose()
+
+    def _track_rub(self, screen_x: int, screen_y: int) -> None:
+        now = time.monotonic()
+        previous = self._last_rub_point
+        self._last_rub_point = (screen_x, screen_y)
+        if previous is None:
+            self._rub_window_started = now
+            return
+        if now - self._rub_window_started > RUB_WINDOW_S:
+            self._rub_distance = 0.0
+            self._rub_window_started = now
+        step = math.hypot(screen_x - previous[0], screen_y - previous[1])
+        self._rub_distance += step
+        if self._rub_distance > RUB_DISTANCE and now - self._last_petted > RUB_COOLDOWN_S:
+            self._last_petted = now
+            self._rub_distance = 0.0
+            self._trigger_petted()
+
+    def _tick_behavior(self) -> None:
+        if not self._can_act_alone():
+            return
+        if self._current_action == ACTION_SLEEP:
+            if should_stretch_while_sleeping(random.randrange(100)):
+                self._trigger_stretch()
+            return
+        if self._current_action != ACTION_IDLE:
+            return
+        choice = choose_idle_behavior(
+            random.randrange(100),
+            has_urgent=has_urgent_work(self._snapshot),
+            dance_instead_of_spin=bool(random.randrange(2)),
+        )
+        if choice == BEHAVIOR_WALK:
+            self._start_walk()
+        elif choice == BEHAVIOR_EAT:
+            self._trigger_eat()
+        elif choice == BEHAVIOR_STRETCH:
+            self._trigger_stretch()
+        elif choice == BEHAVIOR_SLEEP:
+            self._trigger_sleep()
+        elif choice == BEHAVIOR_DANCE:
+            self._trigger_dance()
+        elif choice == BEHAVIOR_SPIN:
+            self._trigger_spin()
+        elif choice == BEHAVIOR_FLIP:
+            self._facing_left = not self._facing_left
+
+    def _can_act_alone(self) -> bool:
+        return (
+            self._stroll_enabled
+            and not self._hidden
+            and not self._hovered
+            and not self._dragging
+            and not self._card_open
+            and not self._menu_open
+            and self._pet_form is not None
+        )
+
+    def _start_walk(self) -> None:
+        form = self._pet_form
+        if form is None:
+            return
+        winforms, _drawing = _load_winforms()
+        area = _work_area(winforms)
+        min_x = area[0] + STROLL_EDGE
+        max_x = area[2] - PET_WINDOW_SIZE - STROLL_EDGE
+        delta = random.uniform(60.0, 150.0) * (1.0 if random.randrange(2) else -1.0)
+        target = stroll_target_x(float(form.Left), delta, float(min_x), float(max_x))
+        if target is None:
+            return
+        self._facing_left = target < float(form.Left)
+        self._perform_action(ACTION_WALK, duration=None)
+        distance = abs(target - float(form.Left))
+        self._stroll_start_x = int(form.Left)
+        self._stroll_target_x = int(target)
+        self._stroll_y = int(form.Top)
+        self._stroll_steps = max(32, int(distance * 0.40))
+        self._stroll_step = 0
+        self._stop_timer(self._stroll_timer)
+        self._stroll_timer = self._make_timer(winforms, STROLL_STEP_MS, self._on_stroll_step)
+
+    def _on_stroll_step(self, _sender: object, _args: object) -> None:
+        form = self._pet_form
+        if form is None or not self._can_act_alone():
+            self._stop_walk()
+            return
+        self._stroll_step += 1
+        progress = self._stroll_step / float(self._stroll_steps)
+        eased = smoothstep(progress)
+        next_x = self._stroll_start_x + (self._stroll_target_x - self._stroll_start_x) * eased
+        winforms, _drawing = _load_winforms()
+        clamped_x, clamped_y = clamp_origin(
+            int(next_x), self._stroll_y, PET_WINDOW_SIZE, PET_WINDOW_SIZE, _work_area(winforms)
+        )
+        form.Left = clamped_x
+        form.Top = clamped_y
+        self._sync_bubble()
+        if self._stroll_step >= self._stroll_steps:
+            self._stop_walk()
+            self._persist_state()
+
+    def _stop_walk(self) -> None:
+        self._stop_timer(self._stroll_timer)
+        self._stroll_timer = None
+        if self._current_action == ACTION_WALK:
+            self._current_action = ACTION_IDLE
+            self._action_until = None
+
+    def _set_menu_open(self, opened: bool) -> None:
+        self._menu_open = opened
+        if opened:
+            self._stop_walk()
+
+    def _behavior_delay_ms(self) -> int:
+        return int(random.uniform(BEHAVIOR_MIN_S, BEHAVIOR_MAX_S) * 1000)
+
+    def _make_timer(
+        self,
+        winforms: Any,
+        interval: int,
+        handler: Callable[[object, object], None],
+        *,
+        once: bool = False,
+    ) -> Any:
+        timer = winforms.Timer()
+        timer.Interval = max(1, int(interval))
+        if once:
+            def on_once(sender: object, args: object) -> None:
+                timer.Stop()
+                handler(sender, args)
+
+            timer.Tick += on_once
+        else:
+            timer.Tick += handler
+        timer.Start()
+        return timer
 
     @staticmethod
     def _stop_timer(timer: Any) -> None:
@@ -625,21 +1274,28 @@ def _copy_premultiplied(bitmap: Any, bits: Any, width: int, height: int, drawing
     try:
         stride = int(locked.Stride)
         source = ctypes.string_at(locked.Scan0.ToInt64(), stride * height)
-        dest = (ctypes.c_char * (width * height * 4)).from_address(bits.value)
-        for row in range(height):
-            for col in range(width):
-                src = row * stride + col * 4
-                blue = source[src]
-                green = source[src + 1]
-                red = source[src + 2]
-                alpha = source[src + 3]
-                out = (row * width + col) * 4
-                dest[out] = bytes([blue * alpha // 255])
-                dest[out + 1] = bytes([green * alpha // 255])
-                dest[out + 2] = bytes([red * alpha // 255])
-                dest[out + 3] = bytes([alpha])
+        packed = _premultiply_bgra(source, stride, width, height)
+        ctypes.memmove(bits.value, packed, width * height * 4)
     finally:
         bitmap.UnlockBits(locked)
+
+
+def _premultiply_bgra(source: bytes, stride: int, width: int, height: int) -> bytes:
+    """把 GDI+ 位图行打包成预乘 alpha 的 BGRA 字节。"""
+    row_bytes = width * 4
+    out = bytearray(row_bytes * height)
+    for row in range(height):
+        src = row * stride
+        dest = row * row_bytes
+        for col in range(width):
+            alpha = source[src + 3]
+            out[dest] = source[src] * alpha // 255
+            out[dest + 1] = source[src + 1] * alpha // 255
+            out[dest + 2] = source[src + 2] * alpha // 255
+            out[dest + 3] = alpha
+            src += 4
+            dest += 4
+    return bytes(out)
 
 
 def _bitmap_info(width: int, height: int) -> Any:

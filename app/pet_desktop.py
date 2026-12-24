@@ -129,12 +129,14 @@ class PetDesktop:
             self._place_card()
             card.show()
             self._card_open = True
+            self._notify_pet_card(True)
         except Exception:
             get_logger().exception("pet_card_show_failed")
 
     def hide_card(self) -> None:
         card = self._card
         self._card_open = False
+        self._notify_pet_card(False)
         if card is None:
             return
         if not self._card_ready():
@@ -225,6 +227,14 @@ class PetDesktop:
             return None
         self.hide_card()
         return False
+
+    def _notify_pet_card(self, opened: bool) -> None:
+        pet = self._pet
+        if pet is None:
+            return
+        notify = getattr(pet, "set_card_open", None)
+        if callable(notify):
+            notify(opened)
 
     def _refresh_tray_menu(self) -> None:
         tray = self._tray

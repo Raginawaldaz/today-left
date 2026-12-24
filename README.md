@@ -105,7 +105,7 @@ You can copy this exe to the desktop and double-click it to run. If `D:\today-le
 
 ## Desktop sheep and macOS companion
 
-The Windows desktop app includes the sheep. After login it reads the current account's encrypted list and does not keep a plaintext task copy. Position, visibility, and whether the sheep is enabled are stored in `data/pet.json`.
+The Windows desktop app includes the sheep. After login it reads the current account's encrypted list and does not keep a plaintext task copy. The sheep breathes, reacts to task status, and may stroll, snack, or nap when idle. Right-click to pat, feed, dance, nap, or toggle autonomous strolling. Position, visibility, enabled state, and the stroll switch are stored in `data/pet.json`.
 
 On macOS, start and sign in to the main app first, then open `TodayLeftPet.app`. The pet connects to the main app by default; the menu can switch back to the standalone list. The cross-agent Skill and CLI still use `~/.today-left/tasks.db`. See [`macos-pet/`](macos-pet/README.md).
 

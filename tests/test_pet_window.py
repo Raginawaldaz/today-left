@@ -6,7 +6,14 @@ import sys
 
 import pytest
 
-from app.pet_window import bubble_text, clamp_origin, load_pet_state, save_pet_state, sprite_name
+from app.pet_window import (
+    bubble_text,
+    clamp_origin,
+    display_bubble,
+    load_pet_state,
+    save_pet_state,
+    sprite_name,
+)
 
 
 def test_bubble_asks_login_without_task_text() -> None:
@@ -57,7 +64,13 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
     save_pet_state(hidden=True, x=120, y=340)
     loaded = load_pet_state()
-    assert loaded == {"hidden": True, "x": 120, "y": 340, "enabled": True}
+    assert loaded == {
+        "hidden": True,
+        "x": 120,
+        "y": 340,
+        "enabled": True,
+        "stroll_enabled": True,
+    }
     raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
     assert "title" not in raw
     assert "task" not in raw
@@ -70,7 +83,13 @@ def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
         encoding="utf-8",
     )
     loaded = load_pet_state()
-    assert loaded == {"hidden": True, "x": 8, "y": 16, "enabled": True}
+    assert loaded == {
+        "hidden": True,
+        "x": 8,
+        "y": 16,
+        "enabled": True,
+        "stroll_enabled": True,
+    }
 
 
 def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> None:
@@ -78,7 +97,35 @@ def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> 
     save_pet_state(hidden=False, x=10, y=20, enabled=False)
     save_pet_state(hidden=True, x=30, y=40)
     loaded = load_pet_state()
-    assert loaded == {"hidden": True, "x": 30, "y": 40, "enabled": False}
+    assert loaded == {
+        "hidden": True,
+        "x": 30,
+        "y": 40,
+        "enabled": False,
+        "stroll_enabled": True,
+    }
+
+
+def test_pet_state_keeps_stroll_when_saving_position(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    save_pet_state(hidden=False, x=10, y=20, stroll_enabled=False)
+    save_pet_state(hidden=True, x=30, y=40)
+    loaded = load_pet_state()
+    assert loaded["stroll_enabled"] is False
+    raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
+    assert "title" not in raw
+    assert "task" not in raw
+
+
+def test_display_bubble_prefers_reaction_and_hides_when_sleeping() -> None:
+    snapshot = {
+        "logged_in": True,
+        "counts": {"overdue": 0, "remaining": 3, "done_today": 0, "drafts": 0},
+    }
+    assert display_bubble(snapshot, reaction="咩~") == "咩~"
+    assert display_bubble(snapshot, dragging=True) == "呀~ 飞起来啦!"
+    assert display_bubble(snapshot, sleeping=True) is None
+    assert display_bubble(snapshot) == "还差 3 件"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")
