@@ -229,7 +229,95 @@ def _group_by_project(tasks: list[dict[str, Any]]) -> list[tuple[str, list[dict[
     return [(name, groups[name]) for name in order]
 
 
+def _commit_line(commit: dict[str, Any]) -> str:
+    short_hash = str(commit.get("short_hash") or commit.get("hash") or "")[:7]
+    day = str(commit.get("date") or "")[:10]
+    subject = str(commit.get("subject") or "").strip() or "（无提交说明）"
+    prefix = f"{day} " if day else ""
+    line = f"- {prefix}{short_hash} {subject}".strip()
+    body = str(commit.get("body") or "").strip()
+    if body:
+        line += f"\n  {body}"
+    summary = str(commit.get("files_summary") or "").strip()
+    if summary:
+        line += f"\n  改动文件：{summary}"
+    return line
+
+
+def _group_git_commits(
+    git_commits: list[dict[str, Any]] | None,
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for commit in git_commits or []:
+        name = str(commit.get("project_name") or "").strip() or UNASSIGNED_PROJECT_NAME
+        if name not in groups:
+            groups[name] = []
+            order.append(name)
+        groups[name].append(commit)
+    return [(name, groups[name]) for name in order]
+
+
 def format_task_records(
+    tasks: list[dict[str, Any]],
+    incomplete_tasks: list[dict[str, Any]] | None = None,
+    git_commits: list[dict[str, Any]] | None = None,
+) -> str:
+    lines: list[str] = []
+    task_groups = {name: items for name, items in _group_by_project(tasks)}
+    git_groups = {name: items for name, items in _group_git_commits(git_commits)}
+    order: list[str] = []
+    for name, _items in _group_by_project(tasks):
+        order.append(name)
+    for name, _items in _group_git_commits(git_commits):
+        if name not in order:
+            order.append(name)
+
+    lines.append("已完成任务与 Git 提交：")
+    if not order:
+        lines.append("（无）")
+    for name in order:
+        lines.append(f"【{name}】")
+        project_tasks = task_groups.get(name) or []
+        project_commits = git_groups.get(name) or []
+        if project_tasks:
+            lines.append("已完成任务：")
+            for task in project_tasks:
+                lines.append(_task_line(task, with_date=True))
+        elif git_commits is not None:
+            lines.append("已完成任务：")
+            lines.append("（无）")
+        if git_commits is not None:
+            lines.append("Git 提交：")
+            if project_commits:
+                for commit in project_commits:
+                    lines.append(_commit_line(commit))
+            else:
+                lines.append("（无）")
+    if incomplete_tasks is not None:
+        lines.append("")
+        lines.append("未完成任务（参考）：")
+        if incomplete_tasks:
+            for name, items in _group_by_project(incomplete_tasks):
+                lines.append(f"【{name}】")
+                for task in items:
+                    lines.append(_task_line(task, with_date=False))
+        else:
+            lines.append("（无）")
+    return "\n".join(lines).strip() + "\n"
+
+
+def format_plain_report(
+    tasks: list[dict[str, Any]],
+    incomplete_tasks: list[dict[str, Any]] | None = None,
+    git_commits: list[dict[str, Any]] | None = None,
+) -> str:
+    if git_commits is None:
+        return _format_task_records_legacy(tasks, incomplete_tasks)
+    return format_task_records(tasks, incomplete_tasks, git_commits)
+
+
+def _format_task_records_legacy(
     tasks: list[dict[str, Any]],
     incomplete_tasks: list[dict[str, Any]] | None = None,
 ) -> str:
@@ -254,13 +342,6 @@ def format_task_records(
     return "\n".join(lines).strip() + "\n"
 
 
-def format_plain_report(
-    tasks: list[dict[str, Any]],
-    incomplete_tasks: list[dict[str, Any]] | None = None,
-) -> str:
-    return format_task_records(tasks, incomplete_tasks)
-
-
 def weekly_report_system_prompt(prompt: str) -> str:
     text = str(prompt or "").strip()
     if text:
@@ -272,10 +353,16 @@ def generate_weekly_report(
     tasks: list[dict[str, Any]],
     prompt: str,
     incomplete_tasks: list[dict[str, Any]] | None = None,
+    git_commits: list[dict[str, Any]] | None = None,
 ) -> str:
+    material = (
+        format_task_records(tasks, incomplete_tasks, git_commits)
+        if git_commits is not None
+        else _format_task_records_legacy(tasks, incomplete_tasks)
+    )
     messages = [
         {"role": "system", "content": weekly_report_system_prompt(prompt)},
-        {"role": "user", "content": format_task_records(tasks, incomplete_tasks)},
+        {"role": "user", "content": material},
     ]
     content = complete_text(messages, error_prefix="生成失败").strip()
     if not content:

@@ -18,9 +18,14 @@ def _strip_required(value: str, field: str) -> str:
     return text
 
 
+GIT_REPO_PATH_MAX = 1000
+GIT_AUTHOR_FIELD_MAX = 2000
+
+
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     summary: str = Field(default="", max_length=2000)
+    git_repo_path: str = Field(default="", max_length=GIT_REPO_PATH_MAX)
 
     @field_validator("name")
     @classmethod
@@ -32,11 +37,17 @@ class ProjectCreate(BaseModel):
     def summary_ok(cls, value: str) -> str:
         return value.strip()
 
+    @field_validator("git_repo_path")
+    @classmethod
+    def git_repo_path_ok(cls, value: str) -> str:
+        return value.strip()
+
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     summary: str | None = Field(default=None, max_length=2000)
     archived: bool | None = None
+    git_repo_path: str | None = Field(default=None, max_length=GIT_REPO_PATH_MAX)
 
     @field_validator("name")
     @classmethod
@@ -52,6 +63,13 @@ class ProjectUpdate(BaseModel):
             return value
         return value.strip()
 
+    @field_validator("git_repo_path")
+    @classmethod
+    def git_repo_path_ok(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return value.strip()
+
 
 class ProjectOut(BaseModel):
     id: int
@@ -60,6 +78,7 @@ class ProjectOut(BaseModel):
     archived: bool
     created_at: str
     open_count: int = 0
+    git_repo_path: str = ""
 
 
 class TaskCreate(BaseModel):
@@ -134,6 +153,8 @@ class SettingsUpdate(BaseModel):
     llm_api_key: str | None = Field(default=None, max_length=300)
     llm_model: str = Field(default="", max_length=120)
     llm_supports_vision: bool = False
+    git_author_names: str | None = Field(default=None, max_length=GIT_AUTHOR_FIELD_MAX)
+    git_author_emails: str | None = Field(default=None, max_length=GIT_AUTHOR_FIELD_MAX)
 
     @field_validator("llm_base_url", "llm_model")
     @classmethod
@@ -147,6 +168,13 @@ class SettingsUpdate(BaseModel):
             return value
         return value.strip()
 
+    @field_validator("git_author_names", "git_author_emails")
+    @classmethod
+    def strip_git_authors(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return value.strip()
+
 
 class SettingsOut(BaseModel):
     llm_base_url: str
@@ -154,6 +182,8 @@ class SettingsOut(BaseModel):
     llm_supports_vision: bool
     llm_key_set: bool
     llm_configured: bool
+    git_author_names: str = ""
+    git_author_emails: str = ""
 
 
 class ExtractTask(BaseModel):
@@ -257,12 +287,14 @@ class AuthStatusOut(BaseModel):
 WEEKLY_REPORT_PROMPT_MAX = 8000
 WEEKLY_REPORT_DATES_MAX = 366
 WEEKLY_REPORT_TASK_IDS_MAX = 500
+WEEKLY_REPORT_GIT_HASHES_MAX = 500
 WeeklyReportMode = Literal["ai", "plain"]
 
 
 class WeeklyReportDateCount(BaseModel):
     date: str
     count: int
+    git_count: int = 0
 
 
 class WeeklyReportDatesOut(BaseModel):
@@ -273,6 +305,7 @@ class WeeklyReportDatesOut(BaseModel):
 class WeeklyReportTasksRequest(BaseModel):
     dates: list[date] = Field(default_factory=list, max_length=WEEKLY_REPORT_DATES_MAX)
     include_incomplete: bool = False
+    only_my_commits: bool = True
 
 
 class WeeklyReportTaskOut(BaseModel):
@@ -288,9 +321,41 @@ class WeeklyReportTaskOut(BaseModel):
     completed_date: str = ""
 
 
+class WeeklyReportGitFileOut(BaseModel):
+    path: str
+    added: int | None = None
+    deleted: int | None = None
+
+
+class WeeklyReportGitCommitOut(BaseModel):
+    hash: str
+    short_hash: str
+    date: str
+    subject: str
+    body: str = ""
+    files: list[WeeklyReportGitFileOut] = Field(default_factory=list)
+    file_count: int = 0
+    files_truncated: bool = False
+    files_summary: str = ""
+
+
+class WeeklyReportGitProjectOut(BaseModel):
+    project_id: int
+    project_name: str
+    git_repo_path: str = ""
+    warning: str = ""
+    commits: list[WeeklyReportGitCommitOut] = Field(default_factory=list)
+
+
 class WeeklyReportTasksOut(BaseModel):
     tasks: list[WeeklyReportTaskOut]
     incomplete_tasks: list[WeeklyReportTaskOut] = Field(default_factory=list)
+    git_projects: list[WeeklyReportGitProjectOut] = Field(default_factory=list)
+
+
+class WeeklyReportGitSelect(BaseModel):
+    project_id: int
+    hashes: list[str] = Field(default_factory=list, max_length=WEEKLY_REPORT_GIT_HASHES_MAX)
 
 
 class WeeklyReportPromptUpdate(BaseModel):
@@ -311,6 +376,9 @@ class WeeklyReportGenerateRequest(BaseModel):
     include_incomplete: bool = False
     prompt: str = Field(default="", max_length=WEEKLY_REPORT_PROMPT_MAX)
     mode: WeeklyReportMode
+    git_commits: list[WeeklyReportGitSelect] = Field(default_factory=list)
+    dates: list[date] = Field(default_factory=list, max_length=WEEKLY_REPORT_DATES_MAX)
+    only_my_commits: bool = True
 
     @field_validator("prompt")
     @classmethod

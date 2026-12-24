@@ -74,6 +74,27 @@ def test_export_weekly_report_cancelled(monkeypatch: pytest.MonkeyPatch):
     assert result == {"ok": False, "cancelled": True}
 
 
+def test_choose_git_repo_directory_returns_path(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("app.desktop._choose_directory", lambda: r"D:\repos\demo")
+    result = DesktopApi().choose_git_repo_directory()
+    assert result == {"ok": True, "path": r"D:\repos\demo"}
+
+
+def test_choose_git_repo_directory_cancelled(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("app.desktop._choose_directory", lambda: None)
+    result = DesktopApi().choose_git_repo_directory()
+    assert result == {"ok": False, "cancelled": True}
+
+
+def test_choose_git_repo_directory_failed(monkeypatch: pytest.MonkeyPatch):
+    def boom() -> str:
+        raise RuntimeError("dialog failed")
+
+    monkeypatch.setattr("app.desktop._choose_directory", boom)
+    result = DesktopApi().choose_git_repo_directory()
+    assert result == {"ok": False}
+
+
 def test_export_weekly_report_rejects_unsafe_name(monkeypatch: pytest.MonkeyPatch):
     called = {"dialog": False}
 
