@@ -10,4 +10,4 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 "venv\Scripts\python.exe" -m PyInstaller today-left.spec --noconfirm
 if errorlevel 1 exit /b 1
-echo 打包完成：dist\today-left\today-left.exe
+echo 打包完成：dist\today-left.exe
