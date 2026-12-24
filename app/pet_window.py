@@ -59,7 +59,11 @@ from app.pet_profile import (
 )
 
 WINDOWS_PLATFORM = "win32"
-PET_SIZE = 84
+PET_SIZE_DEFAULT = 84
+PET_SIZE_MIN = 56
+PET_SIZE_MAX = 132
+PET_SIZE_STEP = 2
+PET_SIZE = PET_SIZE_DEFAULT
 PET_PAD = 22
 PET_WINDOW_SIZE = PET_SIZE + PET_PAD * 2
 BUBBLE_WIDTH = 220
@@ -168,6 +172,18 @@ def clamp_origin(x: int, y: int, width: int, height: int, area: tuple[int, int, 
     return min(max(x, left), max_x), min(max(y, top), max_y)
 
 
+def normalize_pet_size(value: object) -> int:
+    """把桌宠大小夹紧到允许范围；非法值返回默认大小。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return PET_SIZE_DEFAULT
+    return max(PET_SIZE_MIN, min(PET_SIZE_MAX, value))
+
+
+def window_size_for(size: int) -> int:
+    """按桌宠大小计算透明窗口边长。"""
+    return normalize_pet_size(size) + PET_PAD * 2
+
+
 def _default_pet_state() -> dict[str, Any]:
     return {
         "hidden": False,
@@ -175,11 +191,12 @@ def _default_pet_state() -> dict[str, Any]:
         "y": None,
         "enabled": True,
         "stroll_enabled": True,
+        "size": PET_SIZE_DEFAULT,
     }
 
 
 def load_pet_state() -> dict[str, Any]:
-    """读取桌宠位置、显隐、启用和自主散步开关；文件缺失或损坏时返回默认值。"""
+    """读取桌宠位置、显隐、启用、自主散步开关和大小；文件缺失或损坏时返回默认值。"""
     path = pet_state_path()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -197,6 +214,7 @@ def load_pet_state() -> dict[str, Any]:
         "y": int(y) if isinstance(y, int) else None,
         "enabled": True if enabled is None else bool(enabled),
         "stroll_enabled": True if stroll is None else bool(stroll),
+        "size": normalize_pet_size(payload.get("size")),
     }
 
 
@@ -207,8 +225,9 @@ def save_pet_state(
     y: int | None,
     enabled: bool | None = None,
     stroll_enabled: bool | None = None,
+    size: int | None = None,
 ) -> None:
-    """把桌宠位置、显隐、启用和自主散步开关写入 data/pet.json。"""
+    """把桌宠位置、显隐、启用、自主散步开关和大小写入 data/pet.json。"""
     current = load_pet_state()
     payload = {
         "hidden": bool(hidden),
@@ -218,6 +237,7 @@ def save_pet_state(
         "stroll_enabled": (
             current["stroll_enabled"] if stroll_enabled is None else bool(stroll_enabled)
         ),
+        "size": current["size"] if size is None else normalize_pet_size(size),
     }
     path = pet_state_path()
     try:
@@ -241,8 +261,28 @@ def set_pet_enabled(enabled: bool) -> bool:
         y=state["y"],
         enabled=bool(enabled),
         stroll_enabled=bool(state["stroll_enabled"]),
+        size=int(state["size"]),
     )
     return pet_enabled()
+
+
+def pet_size() -> int:
+    """当前桌宠大小。"""
+    return int(load_pet_state()["size"])
+
+
+def set_pet_size(size: int) -> int:
+    """保存桌宠大小，并保留已有位置、显隐和开关。"""
+    state = load_pet_state()
+    save_pet_state(
+        hidden=bool(state["hidden"]),
+        x=state["x"],
+        y=state["y"],
+        enabled=bool(state["enabled"]),
+        stroll_enabled=bool(state["stroll_enabled"]),
+        size=size,
+    )
+    return pet_size()
 
 
 class WindowsPet:
@@ -278,6 +318,7 @@ class WindowsPet:
         self._menu_open = False
         self._facing_left = False
         self._stroll_enabled = True
+        self._size = PET_SIZE_DEFAULT
         self._drag_origin = (0, 0)
         self._press_screen = (0, 0)
         self._last_mouse = (0, 0)
@@ -324,6 +365,11 @@ class WindowsPet:
             return (0, 0)
         return int(form.Left), int(form.Top)
 
+    @property
+    def window_size(self) -> int:
+        """当前桌宠透明窗口边长。"""
+        return window_size_for(self._size)
+
     def start(self) -> None:
         """在 UI 线程创建小羊和气泡窗口。"""
         if sys.platform != WINDOWS_PLATFORM:
@@ -355,6 +401,13 @@ class WindowsPet:
         if self._card_open:
             _invoke_on_ui(self._stop_walk)
 
+    def set_size(self, size: int) -> None:
+        """按新大小重绘桌宠窗口，并保持脚底位置。"""
+        if not self.is_running:
+            self._size = normalize_pet_size(size)
+            return
+        _invoke_on_ui(lambda: self._apply_size(size))
+
     def _start_winforms(self) -> None:
         if self._pet_form is not None:
             return
@@ -366,12 +419,14 @@ class WindowsPet:
         state = load_pet_state()
         self._hidden = bool(state["hidden"])
         self._stroll_enabled = bool(state["stroll_enabled"])
+        self._size = normalize_pet_size(state["size"])
         area = _work_area(winforms)
-        default_x = area[2] - PET_WINDOW_SIZE - SCREEN_MARGIN
-        default_y = area[3] - PET_WINDOW_SIZE - SCREEN_MARGIN
+        window = self.window_size
+        default_x = area[2] - window - SCREEN_MARGIN
+        default_y = area[3] - window - SCREEN_MARGIN
         x = default_x if state["x"] is None else int(state["x"])
         y = default_y if state["y"] is None else int(state["y"])
-        x, y = clamp_origin(x, y, PET_WINDOW_SIZE, PET_WINDOW_SIZE, area)
+        x, y = clamp_origin(x, y, window, window, area)
         self._bubble_form = self._build_bubble_form(winforms)
         self._pet_form = self._build_pet_form(winforms, x, y)
         self._timer = self._make_timer(winforms, REFRESH_MS, self._on_tick)
@@ -450,8 +505,8 @@ class WindowsPet:
 
     def _build_pet_form(self, winforms: Any, x: int, y: int) -> Any:
         form = _layered_form(winforms)
-        form.Width = PET_WINDOW_SIZE
-        form.Height = PET_WINDOW_SIZE
+        form.Width = self.window_size
+        form.Height = self.window_size
         form.Left = x
         form.Top = y
         form.MouseDown += self._on_mouse_down
@@ -538,7 +593,7 @@ class WindowsPet:
         next_x = int(form.Left) + int(args.X) - self._drag_origin[0]
         next_y = int(form.Top) + int(args.Y) - self._drag_origin[1]
         next_x, next_y = clamp_origin(
-            next_x, next_y, PET_WINDOW_SIZE, PET_WINDOW_SIZE, _work_area(winforms)
+            next_x, next_y, self.window_size, self.window_size, _work_area(winforms)
         )
         form.Left = next_x
         form.Top = next_y
@@ -623,10 +678,11 @@ class WindowsPet:
             return
         winforms, _drawing = _load_winforms()
         area = _work_area(winforms)
-        x = int(pet.Left) + PET_WINDOW_SIZE // 2 - BUBBLE_WIDTH // 2
+        window = self.window_size
+        x = int(pet.Left) + window // 2 - BUBBLE_WIDTH // 2
         y = int(pet.Top) - BUBBLE_HEIGHT - 4
         if y < area[1]:
-            y = int(pet.Top) + PET_WINDOW_SIZE + 4
+            y = int(pet.Top) + window + 4
         x, y = clamp_origin(x, y, BUBBLE_WIDTH, BUBBLE_HEIGHT, area)
         bubble.Left = x
         bubble.Top = y
@@ -640,7 +696,8 @@ class WindowsPet:
         drawing = _load_winforms()[1]
         if self._pet_form is None:
             return
-        canvas = drawing.Bitmap(PET_WINDOW_SIZE, PET_WINDOW_SIZE, drawing.Imaging.PixelFormat.Format32bppArgb)
+        window = self.window_size
+        canvas = drawing.Bitmap(window, window, drawing.Imaging.PixelFormat.Format32bppArgb)
         graphics = drawing.Graphics.FromImage(canvas)
         graphics.Clear(drawing.Color.Transparent)
         graphics.InterpolationMode = drawing.Drawing2D.InterpolationMode.HighQualityBicubic
@@ -650,7 +707,7 @@ class WindowsPet:
             self._snapshot, current_action=self._current_action, dragging=self._moved
         )
         elapsed = max(0.0, now - self._action_started)
-        frame = motion_frame(action, now, elapsed, float(PET_SIZE), drag_tilt=self._drag_tilt)
+        frame = motion_frame(action, now, elapsed, float(self._size), drag_tilt=self._drag_tilt)
         self._draw_shadow(graphics, drawing, action, frame)
         self._draw_sprite(graphics, frame, now)
         self._draw_overlays(graphics, drawing, action, now, elapsed)
@@ -752,6 +809,34 @@ class WindowsPet:
         except Exception:
             get_logger().exception("pet_menu_dispose_failed")
 
+    def _apply_size(self, size: int) -> None:
+        next_size = normalize_pet_size(size)
+        form = self._pet_form
+        if form is None:
+            self._size = next_size
+            return
+        if next_size == self._size:
+            return
+        old_window = self.window_size
+        self._size = next_size
+        new_window = self.window_size
+        winforms, _drawing = _load_winforms()
+        center_x = int(form.Left) + old_window // 2
+        bottom = int(form.Top) + old_window
+        next_x = center_x - new_window // 2
+        next_y = bottom - new_window
+        next_x, next_y = clamp_origin(
+            next_x, next_y, new_window, new_window, _work_area(winforms)
+        )
+        form.Width = new_window
+        form.Height = new_window
+        form.Left = next_x
+        form.Top = next_y
+        self._paint_frame()
+        self._refresh_bubble()
+        self._sync_bubble()
+        self._persist_state()
+
     def _persist_state(self) -> None:
         form = self._pet_form
         x = int(form.Left) if form is not None else None
@@ -761,6 +846,7 @@ class WindowsPet:
             x=x,
             y=y,
             stroll_enabled=self._stroll_enabled,
+            size=self._size,
         )
 
     def _dispose_bitmap(self, slot: str) -> None:
@@ -952,22 +1038,22 @@ class WindowsPet:
             brush = drawing.SolidBrush(drawing.Color.FromArgb(235, 255, 255, 255))
             graphics.FillEllipse(
                 brush,
-                PET_WINDOW_SIZE * 0.18,
-                PET_WINDOW_SIZE - 18,
-                PET_SIZE * 0.78,
-                PET_SIZE * 0.17,
+                self.window_size * 0.18,
+                self.window_size - 18,
+                self._size * 0.78,
+                self._size * 0.17,
             )
             brush.Dispose()
             return
         alpha = 12 if self._moved else 38
         brush = drawing.SolidBrush(drawing.Color.FromArgb(alpha, 0, 0, 0))
-        width = max(PET_SIZE * 0.36, PET_SIZE * 0.60 + frame.offset_y * 0.5)
+        width = max(self._size * 0.36, self._size * 0.60 + frame.offset_y * 0.5)
         graphics.FillEllipse(
             brush,
-            (PET_WINDOW_SIZE - width) / 2.0,
-            PET_WINDOW_SIZE - 16,
+            (self.window_size - width) / 2.0,
+            self.window_size - 16,
             width,
-            max(6.0, PET_SIZE * 0.085),
+            max(6.0, self._size * 0.085),
         )
         brush.Dispose()
 
@@ -981,15 +1067,21 @@ class WindowsPet:
         scale_y = frame.scale_y * (1.0 - land * 0.18) * hover
         spin = math.cos(math.radians(frame.spin_deg_y))
         facing = -1.0 if self._facing_left else 1.0
-        jump = jump_offset(now - self._jump_started, float(PET_SIZE))
+        jump = jump_offset(now - self._jump_started, float(self._size))
         tilt = self._drag_tilt if self._moved else frame.tilt_deg
-        center_x = PET_WINDOW_SIZE / 2.0 + frame.offset_x
-        feet_y = PET_WINDOW_SIZE - PET_PAD + frame.offset_y + jump
+        center_x = self.window_size / 2.0 + frame.offset_x
+        feet_y = self.window_size - PET_PAD + frame.offset_y + jump
         state = graphics.Save()
         graphics.TranslateTransform(center_x, feet_y)
         graphics.RotateTransform(float(tilt))
         graphics.ScaleTransform(facing * scale_x * spin, scale_y)
-        graphics.DrawImage(sprite, -PET_SIZE / 2.0, -float(PET_SIZE), float(PET_SIZE), float(PET_SIZE))
+        graphics.DrawImage(
+            sprite,
+            -self._size / 2.0,
+            -float(self._size),
+            float(self._size),
+            float(self._size),
+        )
         graphics.Restore(state)
 
     def _draw_overlays(
@@ -1000,17 +1092,17 @@ class WindowsPet:
         now: float,
         elapsed: float,
     ) -> None:
-        origin_x = PET_WINDOW_SIZE / 2.0
-        origin_y = PET_WINDOW_SIZE - PET_PAD
+        origin_x = self.window_size / 2.0
+        origin_y = self.window_size - PET_PAD
         if action == ACTION_EAT:
-            cake = cake_overlay(elapsed, float(PET_SIZE), facing_left=self._facing_left)
+            cake = cake_overlay(elapsed, float(self._size), facing_left=self._facing_left)
             if cake is not None:
                 self._draw_overlay(graphics, drawing, cake, origin_x, origin_y)
         if action == ACTION_WALK:
-            puff = walk_puff(now, float(PET_SIZE), facing_left=self._facing_left)
+            puff = walk_puff(now, float(self._size), facing_left=self._facing_left)
             self._draw_overlay(graphics, drawing, puff, origin_x, origin_y)
         if action == ACTION_SLEEP:
-            for mark in sleep_marks(now, float(PET_SIZE)):
+            for mark in sleep_marks(now, float(self._size)):
                 self._draw_overlay(
                     graphics,
                     drawing,
@@ -1027,7 +1119,7 @@ class WindowsPet:
                 particle.offset_x,
                 particle.drift_x,
                 particle.rise,
-                float(PET_SIZE),
+                float(self._size),
             )
             if overlay is not None:
                 self._draw_overlay(graphics, drawing, overlay, origin_x, origin_y)
@@ -1118,7 +1210,7 @@ class WindowsPet:
         winforms, _drawing = _load_winforms()
         area = _work_area(winforms)
         min_x = area[0] + STROLL_EDGE
-        max_x = area[2] - PET_WINDOW_SIZE - STROLL_EDGE
+        max_x = area[2] - self.window_size - STROLL_EDGE
         delta = random.uniform(60.0, 150.0) * (1.0 if random.randrange(2) else -1.0)
         target = stroll_target_x(float(form.Left), delta, float(min_x), float(max_x))
         if target is None:
@@ -1145,7 +1237,7 @@ class WindowsPet:
         next_x = self._stroll_start_x + (self._stroll_target_x - self._stroll_start_x) * eased
         winforms, _drawing = _load_winforms()
         clamped_x, clamped_y = clamp_origin(
-            int(next_x), self._stroll_y, PET_WINDOW_SIZE, PET_WINDOW_SIZE, _work_area(winforms)
+            int(next_x), self._stroll_y, self.window_size, self.window_size, _work_area(winforms)
         )
         form.Left = clamped_x
         form.Top = clamped_y

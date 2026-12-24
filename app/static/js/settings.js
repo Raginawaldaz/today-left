@@ -2,13 +2,18 @@ import { api } from "./api.js";
 import { mountPetAppearance } from "./pet_settings.js";
 import { $, clear, el, showToast } from "./ui.js";
 
+const PET_SIZE_DEFAULT = 84;
+const PET_SIZE_MIN = 56;
+const PET_SIZE_MAX = 132;
+const PET_SIZE_STEP = 2;
+
 export async function renderSettingsPage() {
   $("page-title").textContent = "设置";
   $("date-label").textContent = "LLM 为可选功能";
   const root = $("view-settings");
   clear(root);
 
-  const prefs = await api.desktopPrefs().catch(() => ({ pet_enabled: true }));
+  const prefs = await api.desktopPrefs().catch(() => ({ pet_enabled: true, pet_size: PET_SIZE_DEFAULT }));
   const petCard = el("section", { className: "settings-card" });
   petCard.append(el("h2", { text: "桌宠" }));
   const petEnabled = el("input", { type: "checkbox" });
@@ -16,6 +21,19 @@ export async function renderSettingsPage() {
   petCard.append(el("label", { className: "check-row" }, [
     petEnabled,
     el("span", { text: "打开桌宠" }),
+  ]));
+  const savedSize = clampPetSize(prefs.pet_size);
+  const sizeValue = el("span", { className: "pet-size-value", text: `${savedSize} px` });
+  const sizeSlider = el("input", {
+    type: "range",
+    min: String(PET_SIZE_MIN),
+    max: String(PET_SIZE_MAX),
+    step: String(PET_SIZE_STEP),
+  });
+  sizeSlider.value = String(savedSize);
+  petCard.append(el("div", { className: "field" }, [
+    el("label", { text: "桌宠大小" }),
+    el("div", { className: "pet-size-row" }, [sizeSlider, sizeValue]),
   ]));
   await mountPetAppearance(petCard);
   petEnabled.addEventListener("change", async () => {
@@ -27,6 +45,27 @@ export async function renderSettingsPage() {
       showToast(saved.pet_enabled ? "已打开桌宠" : "已关闭桌宠");
     } catch (error) {
       petEnabled.checked = !wanted;
+      showToast(error.message || "保存失败");
+    }
+  });
+  let currentSize = savedSize;
+  sizeSlider.addEventListener("input", () => {
+    sizeValue.textContent = `${clampPetSize(Number(sizeSlider.value))} px`;
+  });
+  sizeSlider.addEventListener("change", async () => {
+    const wanted = clampPetSize(Number(sizeSlider.value));
+    sizeSlider.value = String(wanted);
+    sizeValue.textContent = `${wanted} px`;
+    try {
+      const saved = await api.saveDesktopPrefs({ pet_size: wanted });
+      currentSize = clampPetSize(saved.pet_size);
+      sizeSlider.value = String(currentSize);
+      sizeValue.textContent = `${currentSize} px`;
+      await applyDesktopPetSize(currentSize);
+      showToast("桌宠大小已保存");
+    } catch (error) {
+      sizeSlider.value = String(currentSize);
+      sizeValue.textContent = `${currentSize} px`;
       showToast(error.message || "保存失败");
     }
   });
@@ -181,17 +220,24 @@ function presetButton(label, value, urlInput) {
   });
 }
 
-function desktopPetApi() {
-  const setter = window.pywebview && window.pywebview.api && window.pywebview.api.set_pet_enabled;
-  return typeof setter === "function" ? setter : null;
+function clampPetSize(value) {
+  const size = Number(value);
+  if (!Number.isFinite(size)) return PET_SIZE_DEFAULT;
+  const stepped = Math.round(size / PET_SIZE_STEP) * PET_SIZE_STEP;
+  return Math.min(PET_SIZE_MAX, Math.max(PET_SIZE_MIN, stepped));
 }
 
-async function resolveDesktopPetApi() {
-  const ready = desktopPetApi();
+function desktopPetMethod(name) {
+  const method = window.pywebview && window.pywebview.api && window.pywebview.api[name];
+  return typeof method === "function" ? method : null;
+}
+
+async function resolveDesktopPetMethod(name) {
+  const ready = desktopPetMethod(name);
   if (ready) return ready;
   if (!window.pywebview) return null;
   await new Promise((resolve) => {
-    if (desktopPetApi()) {
+    if (desktopPetMethod(name)) {
       resolve();
       return;
     }
@@ -201,11 +247,17 @@ async function resolveDesktopPetApi() {
       resolve();
     }, { once: true });
   });
-  return desktopPetApi();
+  return desktopPetMethod(name);
 }
 
 async function applyDesktopPetEnabled(enabled) {
-  const setter = await resolveDesktopPetApi();
+  const setter = await resolveDesktopPetMethod("set_pet_enabled");
   if (!setter) return;
   await setter(enabled);
+}
+
+async function applyDesktopPetSize(size) {
+  const setter = await resolveDesktopPetMethod("set_pet_size");
+  if (!setter) return;
+  await setter(size);
 }

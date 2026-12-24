@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Priority = Literal["high", "medium", "low"]
 TaskStatus = Literal["todo", "done"]
@@ -188,10 +188,18 @@ class SettingsOut(BaseModel):
 
 class DesktopPrefsOut(BaseModel):
     pet_enabled: bool
+    pet_size: int
 
 
 class DesktopPrefsUpdate(BaseModel):
-    pet_enabled: bool
+    pet_enabled: bool | None = None
+    pet_size: int | None = Field(default=None, ge=56, le=132)
+
+    @model_validator(mode="after")
+    def at_least_one_pref(self) -> DesktopPrefsUpdate:
+        if self.pet_enabled is None and self.pet_size is None:
+            raise ValueError("至少提供一项桌宠偏好")
+        return self
 
 
 PetImageState = Literal["idle", "happy", "urgent", "draft"]

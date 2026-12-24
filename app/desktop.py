@@ -21,7 +21,14 @@ from app.main import app
 from app.paths import icon_path
 from app.pet_bridge import start_bridge, stop_bridge
 from app.pet_desktop import PetDesktop
-from app.pet_window import pet_enabled, set_pet_enabled
+from app.pet_window import (
+    PET_SIZE_MAX,
+    PET_SIZE_MIN,
+    pet_enabled,
+    pet_size,
+    set_pet_enabled,
+    set_pet_size,
+)
 from app.tray import TrayIcon
 
 WEEKLY_EXPORT_SUFFIX = ".txt"
@@ -138,6 +145,33 @@ class DesktopApi:
             get_logger().exception("desktop_pet_enabled_failed")
             return {"ok": False, "pet_enabled": pet_enabled()}
         return {"ok": True, "pet_enabled": current}
+
+    def set_pet_size(self, size: object) -> dict[str, bool | int]:
+        """保存并立刻应用桌宠大小。
+
+        Args:
+            size: 桌宠边长，须为允许范围内的整数。
+
+        Returns:
+            成功时 ok 为 True，并带回当前大小。
+        """
+        if isinstance(size, bool) or not isinstance(size, (int, float)):
+            return {"ok": False, "pet_size": pet_size()}
+        if isinstance(size, float):
+            if not size.is_integer():
+                return {"ok": False, "pet_size": pet_size()}
+            size = int(size)
+        if size < PET_SIZE_MIN or size > PET_SIZE_MAX:
+            return {"ok": False, "pet_size": pet_size()}
+        try:
+            current = set_pet_size(size)
+            pet = self._pet
+            if pet is not None:
+                pet.apply_size()
+        except Exception:
+            get_logger().exception("desktop_pet_size_failed")
+            return {"ok": False, "pet_size": pet_size()}
+        return {"ok": True, "pet_size": current}
 
     def export_weekly_report(self, filename: str, text: str) -> dict[str, bool | str]:
         """选择目录并保存周报 txt。

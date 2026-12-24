@@ -66,7 +66,8 @@ def test_default_profile_uses_builtin_sheep(data_dir: Path) -> None:
     assert text.spin == DEFAULT_SPIN
     assert text.wake == DEFAULT_WAKE
     assert text.petted_lines == DEFAULT_PETTED_LINES
-    assert text.hide_label == "隐藏小羊"
+    assert text.hide_label == "隐藏桌宠"
+    assert text.show_label == "显示桌宠"
     assert custom_image_path("idle") is None
 
 
@@ -121,7 +122,8 @@ def test_name_rules_and_custom_lines(data_dir: Path) -> None:
     assert text.spin == "转圈圈~"
     assert text.wake == "欸?! 我没睡着!"
     assert text.petted_lines[0] == "嘿嘿~ 摸头好舒服!"
-    assert text.hide_label == "隐藏团子"
+    assert text.hide_label == "隐藏桌宠"
+    assert text.show_label == "显示桌宠"
     save_name("   ")
     assert load_name() == DEFAULT_NAME
     assert is_customized() is False

@@ -380,6 +380,19 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .settings-card h2 { margin: 0 0 8px; font-size: 16px; }
 .pet-name-row { display: flex; gap: 8px; align-items: center; }
 .pet-name-row input { flex: 1; }
+.pet-size-row { display: flex; gap: 8px; align-items: center; }
+.pet-size-row input[type="range"] {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.pet-size-value {
+  min-width: 3.5em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .pet-slots {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

@@ -48,6 +48,8 @@ DEFAULT_WELCOME = "咩~ 懒羊羊来啦!"
 DEFAULT_BACK = "咩~ 我回来啦!"
 DEFAULT_SPIN = "转圈圈~ 咩!"
 DEFAULT_WAKE = "咩?! 我没睡着!"
+HIDE_LABEL = "隐藏桌宠"
+SHOW_LABEL = "显示桌宠"
 CUSTOM_BACK = "我回来啦!"
 CUSTOM_SPIN = "转圈圈~"
 CUSTOM_WAKE = "欸?! 我没睡着!"
@@ -183,8 +185,8 @@ def reset_profile() -> None:
 def pet_text() -> PetText:
     """按是否自定义返回当前台词和菜单文字。"""
     name = load_name()
-    hide_label = f"隐藏{name}"
-    show_label = f"显示{name}"
+    hide_label = HIDE_LABEL
+    show_label = SHOW_LABEL
     if not is_customized():
         return PetText(
             name=name,

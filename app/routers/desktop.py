@@ -1,4 +1,4 @@
-"""桌面偏好接口：是否打开桌宠，以及自定义桌宠形象。"""
+"""桌面偏好接口：是否打开桌宠、桌宠大小，以及自定义桌宠形象。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from app.pet_profile import (
     save_image,
     save_name,
 )
-from app.pet_window import pet_enabled, set_pet_enabled
+from app.pet_window import pet_enabled, pet_size, set_pet_enabled, set_pet_size
 from app.schemas import (
     DesktopPrefsOut,
     DesktopPrefsUpdate,
@@ -25,14 +25,22 @@ router = APIRouter(tags=["desktop"])
 UPLOAD_READ_LIMIT = IMAGE_MAX_BYTES + 1
 
 
+def _prefs_payload() -> dict:
+    return {"pet_enabled": pet_enabled(), "pet_size": pet_size()}
+
+
 @router.get("/api/desktop/prefs", response_model=DesktopPrefsOut)
 def get_desktop_prefs() -> dict:
-    return {"pet_enabled": pet_enabled()}
+    return _prefs_payload()
 
 
 @router.put("/api/desktop/prefs", response_model=DesktopPrefsOut)
 def put_desktop_prefs(payload: DesktopPrefsUpdate) -> dict:
-    return {"pet_enabled": set_pet_enabled(payload.pet_enabled)}
+    if payload.pet_enabled is not None:
+        set_pet_enabled(payload.pet_enabled)
+    if payload.pet_size is not None:
+        set_pet_size(payload.pet_size)
+    return _prefs_payload()
 
 
 @router.get("/api/desktop/pet-profile", response_model=PetProfileOut)

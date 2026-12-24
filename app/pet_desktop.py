@@ -9,10 +9,11 @@ from app.logging_setup import get_logger
 from app.pet_card import PetCardApi
 from app.pet_service import pet_public_snapshot
 from app.pet_window import (
-    PET_WINDOW_SIZE,
     WindowsPet,
     clamp_origin,
     pet_enabled,
+    pet_size,
+    window_size_for,
 )
 
 WINDOWS_PLATFORM = "win32"
@@ -193,11 +194,32 @@ class PetDesktop:
             self.stop()
         self._refresh_tray_menu()
 
+    def apply_size(self) -> None:
+        """按已保存大小重绘小羊，并在卡片打开时重新贴边。"""
+        pet = self._pet
+        if pet is None:
+            return
+        setter = getattr(pet, "set_size", None)
+        if callable(setter):
+            setter(pet_size())
+        if self._card_open and self._card_ready():
+            try:
+                self._place_card()
+            except Exception:
+                get_logger().exception("pet_card_place_failed")
+
     def refresh_pet(self) -> None:
         pet = self._pet
         if pet is None:
             return
         pet.refresh()
+
+    def _window_size(self) -> int:
+        pet = self._pet
+        size = getattr(pet, "window_size", None) if pet is not None else None
+        if isinstance(size, int) and size > 0:
+            return size
+        return window_size_for(pet_size())
 
     def _place_card(self) -> None:
         card = self._card
@@ -215,10 +237,11 @@ class PetDesktop:
         else:
             area = (int(screen.x), int(screen.y), int(screen.x + screen.width), int(screen.y + screen.height))
         pet_x, pet_y = pet.origin()
+        window = self._window_size()
         x = pet_x - CARD_WIDTH - CARD_GAP
-        y = pet_y + PET_WINDOW_SIZE - CARD_HEIGHT
+        y = pet_y + window - CARD_HEIGHT
         if x < area[0] + CARD_GAP:
-            x = pet_x + PET_WINDOW_SIZE + CARD_GAP
+            x = pet_x + window + CARD_GAP
         x, y = clamp_origin(x, y, CARD_WIDTH, CARD_HEIGHT, area)
         card.move(x, y)
 

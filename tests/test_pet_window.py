@@ -7,12 +7,18 @@ import sys
 import pytest
 
 from app.pet_window import (
+    PET_SIZE_DEFAULT,
+    PET_SIZE_MAX,
+    PET_SIZE_MIN,
     bubble_text,
     clamp_origin,
     display_bubble,
     load_pet_state,
+    normalize_pet_size,
     save_pet_state,
+    set_pet_size,
     sprite_name,
+    window_size_for,
 )
 
 
@@ -70,6 +76,7 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
         "y": 340,
         "enabled": True,
         "stroll_enabled": True,
+        "size": PET_SIZE_DEFAULT,
     }
     raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
     assert "title" not in raw
@@ -89,6 +96,7 @@ def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
         "y": 16,
         "enabled": True,
         "stroll_enabled": True,
+        "size": PET_SIZE_DEFAULT,
     }
 
 
@@ -103,7 +111,24 @@ def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> 
         "y": 40,
         "enabled": False,
         "stroll_enabled": True,
+        "size": PET_SIZE_DEFAULT,
     }
+
+
+def test_pet_size_defaults_and_clamps(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    assert load_pet_state()["size"] == PET_SIZE_DEFAULT
+    assert normalize_pet_size("big") == PET_SIZE_DEFAULT
+    assert normalize_pet_size(True) == PET_SIZE_DEFAULT
+    assert normalize_pet_size(10) == PET_SIZE_MIN
+    assert normalize_pet_size(200) == PET_SIZE_MAX
+    assert set_pet_size(96) == 96
+    assert load_pet_state()["size"] == 96
+    save_pet_state(hidden=True, x=11, y=22)
+    assert load_pet_state()["size"] == 96
+    (tmp_path / "pet.json").write_text('{"hidden": false, "size": 40}', encoding="utf-8")
+    assert load_pet_state()["size"] == PET_SIZE_MIN
+    assert window_size_for(PET_SIZE_DEFAULT) == PET_SIZE_DEFAULT + 44
 
 
 def test_pet_state_keeps_stroll_when_saving_position(tmp_path, monkeypatch) -> None:
