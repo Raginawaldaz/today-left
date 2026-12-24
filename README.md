@@ -100,6 +100,10 @@ You can copy this exe to the desktop and double-click it to run. If `D:\today-le
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
+## macOS Companion & Cross-Agent Skill
+
+If you use macOS or AI coding agents (Antigravity, Codex, Claude Code, Cursor), see [`macos-pet/`](macos-pet/README.md) for an optional standalone native desktop pet, passwordless local CLI, and cross-agent Skill built on the same daily workflow.
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE). Copyright belongs to Reynolds.
