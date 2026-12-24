@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="app/static/brand.png" width="88" alt="today-left" />
+  <img src="app/static/brand.png" width="128" alt="today-left" />
   <h1>today-left</h1>
   <p>What's left for today</p>
   <p><a href="README-ZH.md">中文</a></p>
