@@ -6,6 +6,7 @@ import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage 
 import { closeDrawer } from "./drawer.js";
 import { renderSettingsPage } from "./settings.js";
 import { openSmartDrawer } from "./smart.js";
+import { renderWeeklyReportPage, resetWeeklyReportPage } from "./weekly.js";
 
 const state = {
   view: "today",
@@ -18,15 +19,19 @@ let bound = false;
 function setActiveNav() {
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.remove("is-active"));
   if (state.view === "today") document.querySelector('[data-view="today"]').classList.add("is-active");
+  if (state.view === "weekly") document.querySelector('[data-view="weekly"]').classList.add("is-active");
   if (state.view === "settings") document.querySelector('[data-view="settings"]').classList.add("is-active");
 }
 
 function showView(name) {
   $("view-today").classList.toggle("hidden", name !== "today");
+  $("view-weekly").classList.toggle("hidden", name !== "weekly");
   $("view-project").classList.toggle("hidden", name !== "project");
   $("view-settings").classList.toggle("hidden", name !== "settings");
-  $("quick-add").classList.toggle("hidden", name === "settings");
-  $("btn-new-task").classList.toggle("hidden", name === "settings");
+  const hideComposer = name === "settings" || name === "weekly";
+  $("quick-add").classList.toggle("hidden", hideComposer);
+  $("btn-new-task").classList.toggle("hidden", hideComposer);
+  $("btn-smart").classList.toggle("hidden", name === "weekly");
   $("progress-wrap").classList.toggle("hidden", name !== "today");
 }
 
@@ -34,6 +39,7 @@ const handlers = {
   defaultProjectId: null,
   refresh,
   openToday,
+  openWeekly,
   openProject,
   openSettings,
   onToggle: async (task) => {
@@ -55,6 +61,8 @@ async function refresh() {
     if (seq !== refreshSeq) return;
     if (state.view === "today") {
       await loadToday(handlers);
+    } else if (state.view === "weekly") {
+      await renderWeeklyReportPage();
     } else if (state.view === "settings") {
       await renderSettingsPage();
     } else if (state.view === "project") {
@@ -71,6 +79,14 @@ function openToday() {
   state.view = "today";
   state.projectId = null;
   showView("today");
+  closeSidebar();
+  refresh();
+}
+
+function openWeekly() {
+  state.view = "weekly";
+  state.projectId = null;
+  showView("weekly");
   closeSidebar();
   refresh();
 }
@@ -98,8 +114,10 @@ function closeSidebar() {
 function clearWorkspace() {
   $("project-nav").replaceChildren();
   $("view-today").replaceChildren();
+  $("view-weekly").replaceChildren();
   $("view-project").replaceChildren();
   $("view-settings").replaceChildren();
+  resetWeeklyReportPage();
 }
 
 function resetQuickDue() {
@@ -130,6 +148,7 @@ async function leaveApp(hasAccounts = true) {
 
 function bind() {
   document.querySelector('[data-view="today"]').addEventListener("click", openToday);
+  document.querySelector('[data-view="weekly"]').addEventListener("click", openWeekly);
   document.querySelector('[data-view="settings"]').addEventListener("click", openSettings);
   $("btn-menu").addEventListener("click", () => {
     $("sidebar").classList.add("is-open");

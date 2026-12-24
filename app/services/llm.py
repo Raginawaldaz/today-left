@@ -1,4 +1,4 @@
-"""调用 OpenAI 兼容接口，把文字整理成项目草稿。"""
+"""调用 OpenAI 兼容接口，整理项目草稿或生成周报纯文本。"""
 
 from __future__ import annotations
 
@@ -26,6 +26,13 @@ SYSTEM_PROMPT = """你是工作清单助手。根据用户输入，整理出项�
 - 能归入已有项目时，name 必须与已有项目名完全一致
 - 没有明确项目时，用一个简短项目名概括这批事项
 """
+
+DEFAULT_WEEKLY_REPORT_PROMPT = (
+    "请根据提供的任务记录整理一份简洁、客观的周报摘要。"
+    "只基于给定内容归纳，不要编造未提及的信息。"
+)
+PRIORITY_LABELS = {"high": "高优先级", "medium": "中优先级", "low": "低优先级"}
+UNASSIGNED_PROJECT_NAME = "无项目"
 
 
 class LLMError(Exception):
@@ -87,7 +94,11 @@ def _safe_record_llm_log(
         return
 
 
-def complete_json(messages: list[dict[str, Any]]) -> str:
+def complete_text(
+    messages: list[dict[str, Any]],
+    *,
+    error_prefix: str = "识别失败",
+) -> str:
     client, settings = _client()
     try:
         response = client.chat.completions.create(
@@ -99,24 +110,28 @@ def complete_json(messages: list[dict[str, Any]]) -> str:
     except APITimeoutError as exc:
         log_llm_failure("llm_request_timeout")
         _safe_record_llm_log(settings, "timeout", "timeout")
-        raise LLMError("识别失败：请求超时") from exc
+        raise LLMError(f"{error_prefix}：请求超时") from exc
     except APIStatusError as exc:
         status_code = int(exc.status_code)
         log_llm_failure("llm_request_failed", status_code)
         _safe_record_llm_log(settings, str(status_code), f"status={status_code}")
-        raise LLMError("识别失败：模型服务返回错误") from exc
+        raise LLMError(f"{error_prefix}：模型服务返回错误") from exc
     except APIConnectionError as exc:
         log_llm_failure("llm_request_failed")
         _safe_record_llm_log(settings, "connection_error", "connection_error")
-        raise LLMError("识别失败：无法连接模型服务") from exc
+        raise LLMError(f"{error_prefix}：无法连接模型服务") from exc
     except LLMError:
         raise
     except Exception as exc:
         log_llm_failure("llm_request_failed")
         _safe_record_llm_log(settings, "error", type(exc).__name__)
-        raise LLMError("识别失败：模型请求失败") from exc
+        raise LLMError(f"{error_prefix}：模型请求失败") from exc
     _safe_record_llm_log(settings, "ok", "")
     return content
+
+
+def complete_json(messages: list[dict[str, Any]]) -> str:
+    return complete_text(messages, error_prefix="识别失败")
 
 
 def extract_from_text(
@@ -162,3 +177,88 @@ def extract_from_text(
             last_error = "模型返回格式无法解析"
             messages.append({"role": "user", "content": "上次输出无法解析，请只返回符合格式的 JSON。"})
     raise LLMError(f"识别失败：{last_error}")
+
+
+def _priority_label(priority: str) -> str:
+    return PRIORITY_LABELS.get(priority, PRIORITY_LABELS["medium"])
+
+
+def _task_line(task: dict[str, Any], *, with_date: bool) -> str:
+    title = str(task.get("title") or "").strip()
+    label = _priority_label(str(task.get("priority") or "medium"))
+    prefix = ""
+    if with_date:
+        day = str(task.get("completed_date") or task.get("completed_at") or "")[:10]
+        if day:
+            prefix = f"{day} "
+    line = f"- {prefix}{title}（{label}）"
+    detail = str(task.get("detail") or "").strip()
+    if detail:
+        line += f"\n  {detail}"
+    return line
+
+
+def _group_by_project(tasks: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for task in tasks:
+        name = str(task.get("project_name") or "").strip() or UNASSIGNED_PROJECT_NAME
+        if name not in groups:
+            groups[name] = []
+            order.append(name)
+        groups[name].append(task)
+    return [(name, groups[name]) for name in order]
+
+
+def format_task_records(
+    tasks: list[dict[str, Any]],
+    incomplete_tasks: list[dict[str, Any]] | None = None,
+) -> str:
+    lines = ["已完成任务："]
+    if tasks:
+        for name, items in _group_by_project(tasks):
+            lines.append(f"【{name}】")
+            for task in items:
+                lines.append(_task_line(task, with_date=True))
+    else:
+        lines.append("（无）")
+    if incomplete_tasks is not None:
+        lines.append("")
+        lines.append("未完成任务（参考）：")
+        if incomplete_tasks:
+            for name, items in _group_by_project(incomplete_tasks):
+                lines.append(f"【{name}】")
+                for task in items:
+                    lines.append(_task_line(task, with_date=False))
+        else:
+            lines.append("（无）")
+    return "\n".join(lines).strip() + "\n"
+
+
+def format_plain_report(
+    tasks: list[dict[str, Any]],
+    incomplete_tasks: list[dict[str, Any]] | None = None,
+) -> str:
+    return format_task_records(tasks, incomplete_tasks)
+
+
+def weekly_report_system_prompt(prompt: str) -> str:
+    text = str(prompt or "").strip()
+    if text:
+        return text
+    return DEFAULT_WEEKLY_REPORT_PROMPT
+
+
+def generate_weekly_report(
+    tasks: list[dict[str, Any]],
+    prompt: str,
+    incomplete_tasks: list[dict[str, Any]] | None = None,
+) -> str:
+    messages = [
+        {"role": "system", "content": weekly_report_system_prompt(prompt)},
+        {"role": "user", "content": format_task_records(tasks, incomplete_tasks)},
+    ]
+    content = complete_text(messages, error_prefix="生成失败").strip()
+    if not content:
+        raise LLMError("生成失败：模型返回为空")
+    return content
