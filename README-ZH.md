@@ -1,0 +1,103 @@
+# today-left
+
+[English](README.md)
+
+每日工作清单。打开后先登录或注册账户，再看今天还差哪些事没做。可以手动写任务，也可以选择接入 LLM，把一段文字或截图整理成项目名称、内容和待办。
+
+## 环境
+
+- Windows
+- Python 3.11
+- 虚拟环境目录固定为 `venv`
+
+```powershell
+cd D:\today-left
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+```
+
+直接调用 `venv` 里的 Python，不必先激活。
+
+## 启动
+
+双击 `run.bat`，或：
+
+```powershell
+.\venv\Scripts\python.exe run.py
+```
+
+只启动本机服务、不打开窗口：
+
+```powershell
+.\venv\Scripts\python.exe run.py --no-window --port 8000
+```
+
+然后访问 `http://127.0.0.1:8000`。
+
+源码运行把账户、加密清单和日志写在项目里的 `data/`。
+
+打包后的 exe 会在本机固定磁盘的根目录查找名为 `today-left` 的文件夹，优先使用非 C 盘（有 D 盘时先看 D）。找到后使用其中的 `data/`。如果各个盘都没有，就在首选非 C 盘创建 `today-left\data`；只有 C 盘时创建 `C:\today-left\data`。查找时只确认根目录下是否已有这个文件夹，不会扫描盘里的其他文件。
+
+## 账户
+
+第一次使用先注册。之后每次打开程序都需要登录，不会记住登录状态。
+
+- 用户名和密码只存在本机
+- 密码只保存不可逆哈希，磁盘上看不到明文密码
+- 每个账户的项目、任务和 LLM 配置单独加密保存
+- 忘记密码后无法恢复该账户的数据
+- 以前未加密的 `today-left.db` 和 `config.json` 不会自动导入，新账户从空清单开始
+
+账户表在 `data/accounts.json`，各账户的加密数据在 `data/vaults/`。
+
+## 使用
+
+- 今日页按已逾期、今天到期、进行中、以后、今天已完成分组
+- 没做完的事会留到第二天
+- 左侧可以管理项目；删除项目后，任务会保留为无项目
+- 设置页可填写 LLM 接口。不配置也能手动使用
+
+智能录入会先给出草稿，确认后才写入清单。支持粘贴文字；若模型支持图片，还可以 Ctrl+V 粘贴截图，或拖拽、选择 PNG / JPG / WebP 图片。
+
+## LLM
+
+在设置页填写：
+
+- 接口地址
+- API Key
+- 模型名
+- 是否支持图片输入
+
+可用 OpenAI 兼容接口，例如：
+
+- OpenAI：`https://api.openai.com/v1`
+- 通义千问：`https://dashscope.aliyuncs.com/compatible-mode/v1`
+- 本地 Ollama：`http://localhost:11434/v1`
+
+使用智能录入时，输入的文字、截图和已有项目名会发给所配置的服务商。敏感内容请手动录入，或改用本地模型。
+
+API Key 按当前登录账户加密保存在本机，不会显示在页面上。修改接口地址后需要重新填写 Key。不同账户的 LLM 配置互不影响。
+
+智能录入仍会把文字和截图发给所配置的服务商。本机加密只保护落盘文件，不改变这一发送行为。
+
+## 打包
+
+```powershell
+.\build.bat
+```
+
+脚本会安装开发依赖、运行测试，然后用 PyInstaller 生成单个文件：
+
+`dist\today-left.exe`
+
+可以把这个 exe 复制到桌面后直接双击运行。若 `D:\today-left`（或其他非 C 盘根目录下的 `today-left`）已经存在，exe 会继续使用其中的 `data/`；若不存在，会自动创建该目录和 `data/`。只有 C 盘时，数据目录是 `C:\today-left\data`。重新打包或升级不会清掉已有 `data/` 里的文件。
+
+## 测试
+
+```powershell
+.\venv\Scripts\python.exe -m pytest -q
+```
+
+## 许可
+
+本项目使用 [MIT License](LICENSE)，版权归 Reynolds 所有。

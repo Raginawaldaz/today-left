@@ -1,12 +1,14 @@
 # today-left
 
-每日工作清单。打开后先登录或注册账户，再看今天还差哪些事没做。可以手动写任务，也可以选择接入 LLM，把一段文字或截图整理成项目名称、内容和待办。
+[中文](README-ZH.md)
 
-## 环境
+A daily work list. Open the app, sign in or register, then see what is still left for today. You can add tasks by hand, or connect an LLM to turn a block of text or a screenshot into a project name, notes, and to-dos.
+
+## Requirements
 
 - Windows
 - Python 3.11
-- 虚拟环境目录固定为 `venv`
+- The virtual environment directory is fixed as `venv`
 
 ```powershell
 cd D:\today-left
@@ -14,88 +16,88 @@ python -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
 
-直接调用 `venv` 里的 Python，不必先激活。
+Call Python from `venv` directly. You do not need to activate the environment first.
 
-## 启动
+## Start
 
-双击 `run.bat`，或：
+Double-click `run.bat`, or:
 
 ```powershell
 .\venv\Scripts\python.exe run.py
 ```
 
-只启动本机服务、不打开窗口：
+To start only the local server without opening a window:
 
 ```powershell
 .\venv\Scripts\python.exe run.py --no-window --port 8000
 ```
 
-然后访问 `http://127.0.0.1:8000`。
+Then visit `http://127.0.0.1:8000`.
 
-源码运行把账户、加密清单和日志写在项目里的 `data/`。
+When running from source, accounts, encrypted lists, and logs are stored in `data/` inside the project.
 
-打包后的 exe 会在本机固定磁盘的根目录查找名为 `today-left` 的文件夹，优先使用非 C 盘（有 D 盘时先看 D）。找到后使用其中的 `data/`。如果各个盘都没有，就在首选非 C 盘创建 `today-left\data`；只有 C 盘时创建 `C:\today-left\data`。查找时只确认根目录下是否已有这个文件夹，不会扫描盘里的其他文件。
+A packaged exe looks for a folder named `today-left` at the root of a local fixed disk, preferring a drive other than C (if D exists, it checks D first). When it finds that folder, it uses `data/` inside it. If no such folder exists on any drive, it creates `today-left\data` on the preferred non-C drive. If only C is available, it creates `C:\today-left\data`. The search only checks whether this folder already exists at each drive root; it does not scan other files on the disk.
 
-## 账户
+## Accounts
 
-第一次使用先注册。之后每次打开程序都需要登录，不会记住登录状态。
+Register on first use. After that, you must sign in every time you open the app. Login state is not remembered.
 
-- 用户名和密码只存在本机
-- 密码只保存不可逆哈希，磁盘上看不到明文密码
-- 每个账户的项目、任务和 LLM 配置单独加密保存
-- 忘记密码后无法恢复该账户的数据
-- 以前未加密的 `today-left.db` 和 `config.json` 不会自动导入，新账户从空清单开始
+- Usernames and passwords stay on this machine
+- Passwords are stored only as irreversible hashes; plaintext passwords are not visible on disk
+- Each account's projects, tasks, and LLM settings are encrypted separately
+- If you forget the password, that account's data cannot be recovered
+- Previously unencrypted `today-left.db` and `config.json` files are not imported automatically; a new account starts with an empty list
 
-账户表在 `data/accounts.json`，各账户的加密数据在 `data/vaults/`。
+The account table is in `data/accounts.json`. Each account's encrypted data is in `data/vaults/`.
 
-## 使用
+## Usage
 
-- 今日页按已逾期、今天到期、进行中、以后、今天已完成分组
-- 没做完的事会留到第二天
-- 左侧可以管理项目；删除项目后，任务会保留为无项目
-- 设置页可填写 LLM 接口。不配置也能手动使用
+- The Today page groups items as overdue, due today, in progress, later, and completed today
+- Unfinished items carry over to the next day
+- The left side manages projects; deleting a project keeps its tasks as unassigned
+- The Settings page can store an LLM endpoint. You can still use the app manually without configuring one
 
-智能录入会先给出草稿，确认后才写入清单。支持粘贴文字；若模型支持图片，还可以 Ctrl+V 粘贴截图，或拖拽、选择 PNG / JPG / WebP 图片。
+Smart capture first shows a draft and writes to the list only after you confirm. You can paste text. If the model supports images, you can also paste a screenshot with Ctrl+V, or drag or choose a PNG / JPG / WebP image.
 
 ## LLM
 
-在设置页填写：
+On the Settings page, fill in:
 
-- 接口地址
+- Endpoint URL
 - API Key
-- 模型名
-- 是否支持图片输入
+- Model name
+- Whether image input is supported
 
-可用 OpenAI 兼容接口，例如：
+OpenAI-compatible endpoints work, for example:
 
-- OpenAI：`https://api.openai.com/v1`
-- 通义千问：`https://dashscope.aliyuncs.com/compatible-mode/v1`
-- 本地 Ollama：`http://localhost:11434/v1`
+- OpenAI: `https://api.openai.com/v1`
+- Tongyi Qianwen: `https://dashscope.aliyuncs.com/compatible-mode/v1`
+- Local Ollama: `http://localhost:11434/v1`
 
-使用智能录入时，输入的文字、截图和已有项目名会发给所配置的服务商。敏感内容请手动录入，或改用本地模型。
+When you use smart capture, the entered text, screenshots, and existing project names are sent to the configured provider. Enter sensitive content by hand, or use a local model.
 
-API Key 按当前登录账户加密保存在本机，不会显示在页面上。修改接口地址后需要重新填写 Key。不同账户的 LLM 配置互不影响。
+The API Key is encrypted on this machine for the currently signed-in account and is not shown on the page. After you change the endpoint URL, you need to enter the Key again. LLM settings are independent for each account.
 
-智能录入仍会把文字和截图发给所配置的服务商。本机加密只保护落盘文件，不改变这一发送行为。
+Smart capture still sends text and screenshots to the configured provider. Local encryption only protects files on disk; it does not change this sending behavior.
 
-## 打包
+## Packaging
 
 ```powershell
 .\build.bat
 ```
 
-脚本会安装开发依赖、运行测试，然后用 PyInstaller 生成单个文件：
+The script installs development dependencies, runs tests, then uses PyInstaller to produce a single file:
 
 `dist\today-left.exe`
 
-可以把这个 exe 复制到桌面后直接双击运行。若 `D:\today-left`（或其他非 C 盘根目录下的 `today-left`）已经存在，exe 会继续使用其中的 `data/`；若不存在，会自动创建该目录和 `data/`。只有 C 盘时，数据目录是 `C:\today-left\data`。重新打包或升级不会清掉已有 `data/` 里的文件。
+You can copy this exe to the desktop and double-click it to run. If `D:\today-left` (or `today-left` at the root of another non-C drive) already exists, the exe continues to use `data/` inside it. If it does not exist, the directory and `data/` are created automatically. If only C is available, the data directory is `C:\today-left\data`. Repackaging or upgrading does not clear files already in `data/`.
 
-## 测试
+## Tests
 
 ```powershell
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-## 许可
+## License
 
-本项目使用 [MIT License](LICENSE)，版权归 Reynolds 所有。
+This project is licensed under the [MIT License](LICENSE). Copyright belongs to Reynolds.
