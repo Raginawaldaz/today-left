@@ -1,10 +1,13 @@
-# today-left
-
-[中文](README-ZH.md)
+<div align="center">
+  <img src="app/static/brand.png" width="88" alt="today-left" />
+  <h1>today-left</h1>
+  <p>What's left for today</p>
+  <p><a href="README-ZH.md">中文</a></p>
+</div>
 
 A daily work list. Open the app, sign in or register, then see what is still left for today. You can add tasks by hand, or connect an LLM to turn a block of text or a screenshot into a project name, notes, and to-dos.
 
-## Requirements
+## Quick start
 
 - Windows
 - Python 3.11
@@ -17,8 +20,6 @@ python -m venv venv
 ```
 
 Call Python from `venv` directly. You do not need to activate the environment first.
-
-## Start
 
 Double-click `run.bat`, or:
 
@@ -36,24 +37,7 @@ To start only the local server without opening a window:
 
 Then visit `http://127.0.0.1:8000`.
 
-When running from source, accounts, encrypted lists, and logs are stored in `data/` inside the project.
-
-A packaged exe looks for a folder named `today-left` at the root of a local fixed disk, preferring a drive other than C (if D exists, it checks D first). When it finds that folder, it uses `data/` inside it. If no such folder exists on any drive, it creates `today-left\data` on the preferred non-C drive. If only C is available, it creates `C:\today-left\data`. The search only checks whether this folder already exists at each drive root; it does not scan other files on the disk.
-
-## Accounts
-
-Register on first use. After that, you must sign in every time you open the app. Login state is not remembered. You can check Remember me on the login page so the last username and password are filled in next time; you still need to click Sign in.
-
-- Usernames and passwords stay on this machine
-- The account table stores passwords only as irreversible hashes
-- If you check Remember me, the username and password are saved with the current Windows user's local protection so the login page can fill them in
-- Each account's projects, tasks, and LLM settings are encrypted separately
-- If you forget the password, that account's data cannot be recovered
-- Previously unencrypted `today-left.db` and `config.json` files are not imported automatically; a new account starts with an empty list
-
-The account table is in `data/accounts.json`. Each account's encrypted data is in `data/vaults/`. Remembered login credentials are in `data/remember_login.bin`.
-
-## Usage
+## Daily use
 
 - The Today page groups items as overdue, due today, in progress, later, and completed today
 - Unfinished items carry over to the next day
@@ -64,7 +48,25 @@ The account table is in `data/accounts.json`. Each account's encrypted data is i
 
 Smart capture first shows a draft and writes to the list only after you confirm. You can paste text. If the model supports images, you can also paste a screenshot with Ctrl+V, or drag or choose a PNG / JPG / WebP image.
 
-## LLM
+## Accounts and local data
+
+Register on first use. After that, you must sign in every time you open the app. Login state is not remembered. You can check Remember me on the login page so the last username and password are filled in next time; you still need to click Sign in.
+
+- Usernames and passwords stay on this machine
+- The account table stores passwords only as irreversible hashes
+- If you check Remember me, the username and password are saved with the current Windows user's local protection so the login page can fill them in
+- Each account's projects, tasks, and LLM settings are encrypted separately
+- If you forget the password, that account's data cannot be recovered
+- Previously unencrypted `today-left.db` and `config.json` files are not imported automatically; a new account starts with an empty list
+
+Local files:
+
+- When running from source, accounts, encrypted lists, and logs are stored in `data/` inside the project
+- The account table is in `data/accounts.json`
+- Each account's encrypted data is in `data/vaults/`
+- Remembered login credentials are in `data/remember_login.bin`
+
+## Smart capture and LLM
 
 On the Settings page, fill in:
 
@@ -79,11 +81,9 @@ OpenAI-compatible endpoints work, for example:
 - Tongyi Qianwen: `https://dashscope.aliyuncs.com/compatible-mode/v1`
 - Local Ollama: `http://localhost:11434/v1`
 
-When you use smart capture, the entered text, screenshots, and existing project names are sent to the configured provider. Enter sensitive content by hand, or use a local model.
-
 The API Key is encrypted on this machine for the currently signed-in account and is not shown on the page. After you change the endpoint URL, you need to enter the Key again. LLM settings are independent for each account.
 
-Smart capture still sends text and screenshots to the configured provider. Local encryption only protects files on disk; it does not change this sending behavior.
+When you use smart capture, the entered text, screenshots, and existing project names are sent to the configured provider. Enter sensitive content by hand, or use a local model. Local encryption only protects files on disk; it does not change this sending behavior.
 
 ## Packaging
 
@@ -95,7 +95,14 @@ The script installs development dependencies, runs tests, then uses PyInstaller 
 
 `dist\today-left.exe`
 
-You can copy this exe to the desktop and double-click it to run. If `D:\today-left` (or `today-left` at the root of another non-C drive) already exists, the exe continues to use `data/` inside it. If it does not exist, the directory and `data/` are created automatically. If only C is available, the data directory is `C:\today-left\data`. Repackaging or upgrading does not clear files already in `data/`.
+You can copy this exe to the desktop and double-click it to run. The packaged data directory is found or created as follows:
+
+- Look for a folder named `today-left` at the root of a local fixed disk, preferring a drive other than C; if D exists, check D first
+- When that folder is found, use `data/` inside it
+- If no such folder exists on any drive, create `today-left\data` on the preferred non-C drive; if only C is available, create `C:\today-left\data`
+- The search only checks whether this folder already exists at each drive root; it does not scan other files on the disk
+- If `D:\today-left` (or `today-left` at the root of another non-C drive) already exists, the exe continues to use `data/` inside it
+- Repackaging or upgrading does not clear files already in `data/`
 
 ## Tests
 
