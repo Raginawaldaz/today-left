@@ -12,7 +12,8 @@ from app.accounts import (
     normalize_username,
     register_account,
 )
-from app.schemas import AuthStatusOut, LoginRequest, RegisterRequest
+from app.remember_login import apply_remember_choice, remembered_login_payload
+from app.schemas import AuthStatusOut, LoginRequest, RegisterRequest, RememberedLoginOut
 from app.session import (
     SESSION_COOKIE,
     SessionError,
@@ -65,6 +66,11 @@ def auth_status() -> dict:
     return _status_payload()
 
 
+@router.get("/remembered", response_model=RememberedLoginOut)
+def remembered_login() -> dict:
+    return remembered_login_payload()
+
+
 @router.post("/register", response_model=AuthStatusOut)
 def register(payload: RegisterRequest, response: Response) -> dict:
     if payload.password != payload.password_confirm:
@@ -80,6 +86,7 @@ def register(payload: RegisterRequest, response: Response) -> dict:
     session = current_session()
     assert session is not None
     _set_session_cookie(response, session.token)
+    apply_remember_choice(payload.remember, session.username, payload.password)
     return _status_payload()
 
 
@@ -97,6 +104,7 @@ def login(payload: LoginRequest, response: Response) -> dict:
     session = current_session()
     assert session is not None
     _set_session_cookie(response, session.token)
+    apply_remember_choice(payload.remember, session.username, payload.password)
     return _status_payload()
 
 

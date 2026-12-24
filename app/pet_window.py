@@ -86,33 +86,68 @@ def clamp_origin(x: int, y: int, width: int, height: int, area: tuple[int, int, 
     return min(max(x, left), max_x), min(max(y, top), max_y)
 
 
+def _default_pet_state() -> dict[str, Any]:
+    return {"hidden": False, "x": None, "y": None, "enabled": True}
+
+
 def load_pet_state() -> dict[str, Any]:
-    """读取桌宠位置和显隐；文件缺失或损坏时返回默认值。"""
+    """读取桌宠位置、显隐和是否启用；文件缺失或损坏时返回默认值。"""
     path = pet_state_path()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        return {"hidden": False, "x": None, "y": None}
+        return _default_pet_state()
     if not isinstance(payload, dict):
-        return {"hidden": False, "x": None, "y": None}
+        return _default_pet_state()
     x = payload.get("x")
     y = payload.get("y")
+    enabled = payload.get("enabled")
     return {
         "hidden": bool(payload.get("hidden")),
         "x": int(x) if isinstance(x, int) else None,
         "y": int(y) if isinstance(y, int) else None,
+        "enabled": True if enabled is None else bool(enabled),
     }
 
 
-def save_pet_state(*, hidden: bool, x: int | None, y: int | None) -> None:
-    """把桌宠位置和显隐写入 data/pet.json。"""
-    payload = {"hidden": bool(hidden), "x": x, "y": y}
+def save_pet_state(
+    *,
+    hidden: bool,
+    x: int | None,
+    y: int | None,
+    enabled: bool | None = None,
+) -> None:
+    """把桌宠位置、显隐和启用状态写入 data/pet.json。"""
+    current = load_pet_state()
+    payload = {
+        "hidden": bool(hidden),
+        "x": x,
+        "y": y,
+        "enabled": current["enabled"] if enabled is None else bool(enabled),
+    }
     path = pet_state_path()
     try:
         data_dir()
         path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     except OSError:
         get_logger().exception("pet_state_write_failed")
+
+
+def pet_enabled() -> bool:
+    """当前是否打开桌宠。"""
+    return bool(load_pet_state()["enabled"])
+
+
+def set_pet_enabled(enabled: bool) -> bool:
+    """保存是否打开桌宠，并保留已有位置与显隐。"""
+    state = load_pet_state()
+    save_pet_state(
+        hidden=bool(state["hidden"]),
+        x=state["x"],
+        y=state["y"],
+        enabled=bool(enabled),
+    )
+    return pet_enabled()
 
 
 class WindowsPet:

@@ -11,6 +11,7 @@ function setMode(next) {
   $("auth-tab-login").classList.toggle("is-active", !registering);
   $("auth-tab-register").classList.toggle("is-active", registering);
   $("auth-confirm-wrap").classList.toggle("hidden", !registering);
+  $("auth-remember-wrap").classList.toggle("hidden", registering);
   $("auth-password").autocomplete = registering ? "new-password" : "current-password";
   $("auth-error").classList.add("hidden");
 }
@@ -21,13 +22,27 @@ function showError(message) {
   node.classList.remove("hidden");
 }
 
-export function showAuthScreen(hasAccounts) {
+async function fillRemembered() {
+  $("auth-remember").checked = false;
+  try {
+    const remembered = await api.rememberedLogin();
+    if (!remembered || !remembered.remembered) return;
+    $("auth-username").value = remembered.username || "";
+    $("auth-password").value = remembered.password || "";
+    $("auth-remember").checked = true;
+  } catch (_error) {
+    $("auth-remember").checked = false;
+  }
+}
+
+export async function showAuthScreen(hasAccounts) {
   $("auth-screen").classList.remove("hidden");
   $("app").classList.add("hidden");
   $("auth-username").value = "";
   $("auth-password").value = "";
   $("auth-confirm").value = "";
   setMode(hasAccounts ? "login" : "register");
+  if (mode === "login") await fillRemembered();
   $("auth-username").focus();
 }
 
@@ -39,8 +54,20 @@ export function hideAuthScreen(username) {
 }
 
 export function bindAuth(onSuccess) {
-  $("auth-tab-login").addEventListener("click", () => setMode("login"));
-  $("auth-tab-register").addEventListener("click", () => setMode("register"));
+  $("auth-tab-login").addEventListener("click", async () => {
+    setMode("login");
+    $("auth-username").value = "";
+    $("auth-password").value = "";
+    $("auth-confirm").value = "";
+    await fillRemembered();
+  });
+  $("auth-tab-register").addEventListener("click", () => {
+    setMode("register");
+    $("auth-username").value = "";
+    $("auth-password").value = "";
+    $("auth-confirm").value = "";
+    $("auth-remember").checked = false;
+  });
   $("auth-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const username = $("auth-username").value.trim();
@@ -56,8 +83,13 @@ export function bindAuth(onSuccess) {
           username,
           password,
           password_confirm: passwordConfirm,
+          remember: false,
         })
-        : await api.login({ username, password });
+        : await api.login({
+          username,
+          password,
+          remember: $("auth-remember").checked,
+        });
       hideAuthScreen(result.username);
       await onSuccess(result);
     } catch (error) {

@@ -143,7 +143,7 @@ async function leaveApp(hasAccounts = true) {
   closeDrawer();
   closeSidebar();
   clearWorkspace();
-  showAuthScreen(hasAccounts);
+  await showAuthScreen(hasAccounts);
 }
 
 function bind() {
@@ -228,9 +228,9 @@ async function boot() {
       await enterApp(status);
       return;
     }
-    showAuthScreen(Boolean(status.has_accounts));
+    await showAuthScreen(Boolean(status.has_accounts));
   } catch (error) {
-    showAuthScreen(true);
+    await showAuthScreen(true);
     showToast(error.message || "无法检查登录状态");
   }
 }

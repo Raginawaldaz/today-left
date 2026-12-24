@@ -16,7 +16,7 @@ from app.accounts import init_store
 from app.logging_setup import get_logger, setup_logging
 from app.paths import static_dir
 from app.pet_bridge import PET_TOKEN_HEADER, pet_token_matches
-from app.routers import auth, extract, pet, projects, settings, tasks, weekly_report
+from app.routers import auth, desktop, extract, pet, projects, settings, tasks, weekly_report
 from app.session import SESSION_COOKIE, SessionError, logout_session, token_matches
 
 mimetypes.add_type("application/javascript", ".js")
@@ -28,6 +28,7 @@ PUBLIC_API_PATHS = {
     "/api/auth/status",
     "/api/auth/register",
     "/api/auth/login",
+    "/api/auth/remembered",
 }
 
 
@@ -80,6 +81,7 @@ def create_app() -> FastAPI:
     app.include_router(projects.router)
     app.include_router(tasks.router)
     app.include_router(settings.router)
+    app.include_router(desktop.router)
     app.include_router(extract.router)
     app.include_router(weekly_report.router)
     app.include_router(pet.router)

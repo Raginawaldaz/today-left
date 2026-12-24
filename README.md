@@ -26,7 +26,7 @@ Double-click `run.bat`, or:
 .\venv\Scripts\python.exe run.py
 ```
 
-After the desktop window opens, a sheep appears at the bottom-right. It asks you to sign in first. After login, click the sheep to see today's list, mark items done, or add a task. Closing the main window to the tray leaves the sheep on the desktop.
+After the desktop window opens, a sheep appears at the bottom-right. It asks you to sign in first. After login, click the sheep to see today's list, mark items done, or add a task. Closing the main window to the tray leaves the sheep on the desktop. The Settings page can turn the sheep off.
 
 To start only the local server without opening a window:
 
@@ -42,22 +42,23 @@ A packaged exe looks for a folder named `today-left` at the root of a local fixe
 
 ## Accounts
 
-Register on first use. After that, you must sign in every time you open the app. Login state is not remembered.
+Register on first use. After that, you must sign in every time you open the app. Login state is not remembered. You can check Remember me on the login page so the last username and password are filled in next time; you still need to click Sign in.
 
 - Usernames and passwords stay on this machine
-- Passwords are stored only as irreversible hashes; plaintext passwords are not visible on disk
+- The account table stores passwords only as irreversible hashes
+- If you check Remember me, the username and password are saved with the current Windows user's local protection so the login page can fill them in
 - Each account's projects, tasks, and LLM settings are encrypted separately
 - If you forget the password, that account's data cannot be recovered
 - Previously unencrypted `today-left.db` and `config.json` files are not imported automatically; a new account starts with an empty list
 
-The account table is in `data/accounts.json`. Each account's encrypted data is in `data/vaults/`.
+The account table is in `data/accounts.json`. Each account's encrypted data is in `data/vaults/`. Remembered login credentials are in `data/remember_login.bin`.
 
 ## Usage
 
 - The Today page groups items as overdue, due today, in progress, later, and completed today
 - Unfinished items carry over to the next day
 - The left side manages projects; deleting a project keeps its tasks as unassigned
-- The Settings page can store an LLM endpoint. You can still use the app manually without configuring one
+- The Settings page can turn the desktop sheep on or off, and can store an LLM endpoint. You can still use the app manually without configuring one
 - When exporting a weekly report as `.txt`, the desktop window first asks you to choose a folder, then writes the file there
 - You can bind a project to a local Git folder. Weekly reports then read commit metadata for the selected dates, without copying the repository or reading source diffs
 
@@ -104,7 +105,7 @@ You can copy this exe to the desktop and double-click it to run. If `D:\today-le
 
 ## Desktop sheep and macOS companion
 
-The Windows desktop app includes the sheep. After login it reads the current account's encrypted list and does not keep a plaintext task copy. Position and visibility are stored in `data/pet.json`.
+The Windows desktop app includes the sheep. After login it reads the current account's encrypted list and does not keep a plaintext task copy. Position, visibility, and whether the sheep is enabled are stored in `data/pet.json`.
 
 On macOS, start and sign in to the main app first, then open `TodayLeftPet.app`. The pet connects to the main app by default; the menu can switch back to the standalone list. The cross-agent Skill and CLI still use `~/.today-left/tasks.db`. See [`macos-pet/`](macos-pet/README.md).
 

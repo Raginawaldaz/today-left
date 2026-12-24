@@ -186,6 +186,14 @@ class SettingsOut(BaseModel):
     git_author_emails: str = ""
 
 
+class DesktopPrefsOut(BaseModel):
+    pet_enabled: bool
+
+
+class DesktopPrefsUpdate(BaseModel):
+    pet_enabled: bool
+
+
 class ExtractTask(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     detail: str = Field(default="", max_length=4000)
@@ -254,6 +262,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=8, max_length=128)
     password_confirm: str = Field(min_length=8, max_length=128)
+    remember: bool = False
 
     @field_validator("username")
     @classmethod
@@ -271,6 +280,7 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str = Field(min_length=1, max_length=32)
     password: str = Field(min_length=1, max_length=128)
+    remember: bool = False
 
     @field_validator("username")
     @classmethod
@@ -282,6 +292,12 @@ class AuthStatusOut(BaseModel):
     logged_in: bool
     username: str | None = None
     has_accounts: bool
+
+
+class RememberedLoginOut(BaseModel):
+    remembered: bool
+    username: str | None = None
+    password: str | None = None
 
 
 WEEKLY_REPORT_PROMPT_MAX = 8000

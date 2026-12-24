@@ -57,10 +57,28 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
     save_pet_state(hidden=True, x=120, y=340)
     loaded = load_pet_state()
-    assert loaded == {"hidden": True, "x": 120, "y": 340}
+    assert loaded == {"hidden": True, "x": 120, "y": 340, "enabled": True}
     raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
     assert "title" not in raw
     assert "task" not in raw
+
+
+def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    (tmp_path / "pet.json").write_text(
+        '{"hidden": true, "x": 8, "y": 16}',
+        encoding="utf-8",
+    )
+    loaded = load_pet_state()
+    assert loaded == {"hidden": True, "x": 8, "y": 16, "enabled": True}
+
+
+def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    save_pet_state(hidden=False, x=10, y=20, enabled=False)
+    save_pet_state(hidden=True, x=30, y=40)
+    loaded = load_pet_state()
+    assert loaded == {"hidden": True, "x": 30, "y": 40, "enabled": False}
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")

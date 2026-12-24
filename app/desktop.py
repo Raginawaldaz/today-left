@@ -21,6 +21,7 @@ from app.main import app
 from app.paths import icon_path
 from app.pet_bridge import start_bridge, stop_bridge
 from app.pet_desktop import PetDesktop
+from app.pet_window import pet_enabled, set_pet_enabled
 from app.tray import TrayIcon
 
 WEEKLY_EXPORT_SUFFIX = ".txt"
@@ -109,6 +110,34 @@ def _choose_export_directory() -> str | None:
 
 class DesktopApi:
     """供前端调用的桌面窗口接口。"""
+
+    def __init__(self, pet: PetDesktop | None = None) -> None:
+        self._pet = pet
+
+    def bind_pet(self, pet: PetDesktop | None) -> None:
+        """窗口创建后再挂上桌宠编排对象。"""
+        self._pet = pet
+
+    def set_pet_enabled(self, enabled: bool) -> dict[str, bool]:
+        """保存并立刻应用是否打开桌宠。
+
+        Args:
+            enabled: True 打开小羊，False 收起小羊。
+
+        Returns:
+            成功时 ok 为 True，并带回当前开关。
+        """
+        if not isinstance(enabled, bool):
+            return {"ok": False, "pet_enabled": pet_enabled()}
+        try:
+            current = set_pet_enabled(enabled)
+            pet = self._pet
+            if pet is not None:
+                pet.sync_enabled()
+        except Exception:
+            get_logger().exception("desktop_pet_enabled_failed")
+            return {"ok": False, "pet_enabled": pet_enabled()}
+        return {"ok": True, "pet_enabled": current}
 
     def export_weekly_report(self, filename: str, text: str) -> dict[str, bool | str]:
         """选择目录并保存周报 txt。
@@ -223,6 +252,7 @@ def bind_close_to_tray(
         quit_app,
         on_toggle_pet=None if pet is None else pet.toggle_pet,
         pet_hidden=None if pet is None else pet.pet_hidden,
+        pet_enabled=None if pet is None else pet.pet_enabled,
     )
     if pet is not None:
         pet.bind_tray(tray)
@@ -296,10 +326,11 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
     pet: PetDesktop | None = None
     start_bridge(chosen)
     try:
+        api = DesktopApi()
         window = webview.create_window(
             "today-left",
             f"http://127.0.0.1:{chosen}/",
-            js_api=DesktopApi(),
+            js_api=api,
             width=1180,
             height=780,
         )
@@ -309,6 +340,7 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
         if sys.platform == WINDOWS_PLATFORM:
             pet = PetDesktop(chosen, session)
             pet.create_card_window()
+            api.bind_pet(pet)
         bind_close_to_tray(window, pet, session)
         _start_webview()
     except Exception:

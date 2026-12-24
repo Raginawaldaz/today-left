@@ -158,6 +158,17 @@ def test_choose_git_repo_directory_failed(monkeypatch: pytest.MonkeyPatch):
     assert result == {"ok": False}
 
 
+def test_set_pet_enabled_rejects_non_bool() -> None:
+    result = DesktopApi().set_pet_enabled("yes")
+    assert result["ok"] is False
+
+
+def test_set_pet_enabled_updates_pref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    result = DesktopApi().set_pet_enabled(False)
+    assert result == {"ok": True, "pet_enabled": False}
+
+
 def test_export_weekly_report_rejects_unsafe_name(monkeypatch: pytest.MonkeyPatch):
     called = {"dialog": False}
 

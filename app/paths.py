@@ -144,8 +144,13 @@ def log_path() -> Path:
 
 
 def pet_state_path() -> Path:
-    """返回桌宠窗口位置与显隐状态路径，不含任务内容。"""
+    """返回桌宠窗口位置、显隐与是否启用的状态路径，不含任务内容。"""
     return data_dir() / "pet.json"
+
+
+def remember_login_path() -> Path:
+    """返回记住登录凭据的加密文件路径。"""
+    return data_dir() / "remember_login.bin"
 
 
 def _resolve_persistent_data_dir() -> Path:

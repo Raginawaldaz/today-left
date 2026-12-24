@@ -12,6 +12,7 @@ from app.pet_window import (
     PET_WINDOW_SIZE,
     WindowsPet,
     clamp_origin,
+    pet_enabled,
 )
 
 WINDOWS_PLATFORM = "win32"
@@ -66,8 +67,12 @@ class PetDesktop:
         return window
 
     def start(self) -> None:
-        """主窗口显示后启动小羊。失败只记日志。"""
+        """主窗口显示后启动小羊。关闭桌宠或失败时不创建窗口。"""
         if sys.platform != WINDOWS_PLATFORM:
+            return
+        if not pet_enabled():
+            return
+        if self._pet is not None:
             return
         try:
             pet = WindowsPet(
@@ -160,6 +165,18 @@ class PetDesktop:
     def pet_hidden(self) -> bool:
         pet = self._pet
         return True if pet is None else pet.is_hidden
+
+    def pet_enabled(self) -> bool:
+        """设置或偏好里是否打开桌宠。"""
+        return pet_enabled()
+
+    def sync_enabled(self) -> None:
+        """按当前偏好启动或收起小羊，并刷新托盘菜单。"""
+        if pet_enabled():
+            self.start()
+        else:
+            self.stop()
+        self._refresh_tray_menu()
 
     def refresh_pet(self) -> None:
         pet = self._pet

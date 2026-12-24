@@ -7,6 +7,33 @@ export async function renderSettingsPage() {
   const root = $("view-settings");
   clear(root);
 
+  const prefs = await api.desktopPrefs().catch(() => ({ pet_enabled: true }));
+  const petCard = el("section", { className: "settings-card" });
+  petCard.append(el("h2", { text: "桌宠" }));
+  petCard.append(el("p", {
+    className: "muted",
+    text: "打开后，桌面右下角会显示小羊。关闭后小羊不会出现，托盘里也不再提供显示或隐藏。",
+  }));
+  const petEnabled = el("input", { type: "checkbox" });
+  petEnabled.checked = prefs.pet_enabled !== false;
+  petCard.append(el("label", { className: "check-row" }, [
+    petEnabled,
+    el("span", { text: "打开桌宠" }),
+  ]));
+  petEnabled.addEventListener("change", async () => {
+    const wanted = petEnabled.checked;
+    try {
+      const saved = await api.saveDesktopPrefs({ pet_enabled: wanted });
+      petEnabled.checked = Boolean(saved.pet_enabled);
+      await applyDesktopPetEnabled(Boolean(saved.pet_enabled));
+      showToast(saved.pet_enabled ? "已打开桌宠" : "已关闭桌宠");
+    } catch (error) {
+      petEnabled.checked = !wanted;
+      showToast(error.message || "保存失败");
+    }
+  });
+  root.append(petCard);
+
   const current = await api.settings();
   const card = el("section", { className: "settings-card" });
   card.append(el("p", {
@@ -154,4 +181,33 @@ function presetButton(label, value, urlInput) {
       urlInput.value = value;
     },
   });
+}
+
+function desktopPetApi() {
+  const setter = window.pywebview && window.pywebview.api && window.pywebview.api.set_pet_enabled;
+  return typeof setter === "function" ? setter : null;
+}
+
+async function resolveDesktopPetApi() {
+  const ready = desktopPetApi();
+  if (ready) return ready;
+  if (!window.pywebview) return null;
+  await new Promise((resolve) => {
+    if (desktopPetApi()) {
+      resolve();
+      return;
+    }
+    const timer = window.setTimeout(resolve, 3000);
+    window.addEventListener("pywebviewready", () => {
+      window.clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+  return desktopPetApi();
+}
+
+async function applyDesktopPetEnabled(enabled) {
+  const setter = await resolveDesktopPetApi();
+  if (!setter) return;
+  await setter(enabled);
 }

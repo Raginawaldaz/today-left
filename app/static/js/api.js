@@ -23,6 +23,7 @@ async function request(path, options = {}) {
 
 export const api = {
   authStatus: () => request("/api/auth/status"),
+  rememberedLogin: () => request("/api/auth/remembered"),
   register: (payload) => request("/api/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   login: (payload) => request("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request("/api/auth/logout", { method: "POST" }),
@@ -45,6 +46,8 @@ export const api = {
   restoreTask: (payload) => request("/api/tasks/restore", { method: "POST", body: JSON.stringify(payload) }),
   settings: () => request("/api/settings"),
   saveSettings: (payload) => request("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
+  desktopPrefs: () => request("/api/desktop/prefs"),
+  saveDesktopPrefs: (payload) => request("/api/desktop/prefs", { method: "PUT", body: JSON.stringify(payload) }),
   extract: (payload, signal) => request("/api/extract", { method: "POST", body: JSON.stringify(payload), signal }),
   extractForm: (form, signal) => request("/api/extract", { method: "POST", body: form, signal }),
   importDraft: (payload) => request("/api/import", { method: "POST", body: JSON.stringify(payload) }),

@@ -27,12 +27,14 @@ class TrayIcon:
         on_quit: Callable[[], None],
         on_toggle_pet: Callable[[], None] | None = None,
         pet_hidden: Callable[[], bool] | None = None,
+        pet_enabled: Callable[[], bool] | None = None,
     ) -> None:
         self._icon_file = icon_file
         self._on_open = on_open
         self._on_quit = on_quit
         self._on_toggle_pet = on_toggle_pet
         self._pet_hidden = pet_hidden
+        self._pet_enabled = pet_enabled
         # pythonnet 控件没有稳定的静态类型
         self._notify: Any = None
         self._menu: Any = None
@@ -72,6 +74,8 @@ class TrayIcon:
         if self._on_toggle_pet is not None:
             pet_item = winforms.ToolStripMenuItem(self._pet_menu_text())
             pet_item.Click += self._handle_toggle_pet
+            enabled = True if self._pet_enabled is None else bool(self._pet_enabled())
+            pet_item.Visible = enabled
             menu.Items.Add(pet_item)
             self._pet_item = pet_item
         menu.Items.Add(quit_item)
@@ -89,6 +93,8 @@ class TrayIcon:
     def _refresh_pet_menu(self) -> None:
         if self._pet_item is None:
             return
+        enabled = True if self._pet_enabled is None else bool(self._pet_enabled())
+        self._pet_item.Visible = enabled
         self._pet_item.Text = self._pet_menu_text()
 
     def _pet_menu_text(self) -> str:
