@@ -1,0 +1,146 @@
+"""桌宠读写今日清单：数据走现有内存库，未登录时不返回任务。"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from typing import Any, Callable, TypeVar
+
+from pydantic import ValidationError
+
+from app import db
+from app.schemas import TaskCreate
+from app.session import SessionError, is_logged_in
+
+T = TypeVar("T")
+LOGGED_OUT_DETAIL = "请先登录"
+
+
+class PetAccessError(Exception):
+    """桌宠当前不能访问清单。"""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+def _call_store(action: Callable[[], T]) -> T:
+    """执行一次清单读写；会话失效或连接已关闭时按未登录处理。"""
+    if not is_logged_in():
+        raise PetAccessError(LOGGED_OUT_DETAIL)
+    try:
+        return action()
+    except (SessionError, sqlite3.ProgrammingError) as exc:
+        raise PetAccessError(LOGGED_OUT_DETAIL) from exc
+
+
+def _due_text(value: object) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)[:10]
+
+
+def _day_text(value: object) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def _task_payload(task: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": int(task["id"]),
+        "project_id": task.get("project_id"),
+        "project_name": task.get("project_name"),
+        "title": str(task["title"]),
+        "detail": str(task.get("detail") or ""),
+        "priority": str(task["priority"]),
+        "due_date": _due_text(task.get("due_date")),
+        "status": str(task["status"]),
+        "created_at": str(task["created_at"]),
+        "completed_at": task.get("completed_at"),
+    }
+
+
+def _serialize_tasks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_task_payload(item) for item in items]
+
+
+def pet_snapshot() -> dict[str, Any]:
+    """返回与桌宠看板字段对齐的今日快照。未登录时抛出 PetAccessError。"""
+
+    def load() -> dict[str, Any]:
+        board = db.today_board()
+        overdue = _serialize_tasks(board["overdue"])
+        due_today = _serialize_tasks(board["due_today"])
+        in_progress = _serialize_tasks(board["in_progress"])
+        later = _serialize_tasks(board["later"])
+        done_today = _serialize_tasks(board["done_today"])
+        remaining = int(board["remaining"])
+        return {
+            "logged_in": True,
+            "today": _day_text(board["today"]),
+            "drafts": [],
+            "overdue": overdue,
+            "due_today": due_today,
+            "in_progress": in_progress,
+            "later": later,
+            "done_today": done_today,
+            "counts": {
+                "drafts": 0,
+                "overdue": len(overdue),
+                "due_today": len(due_today),
+                "in_progress": len(in_progress),
+                "later": len(later),
+                "done_today": len(done_today),
+                "remaining": remaining,
+                "unconfirmed_total": remaining,
+            },
+            "needs_reminder": remaining > 0,
+            "snooze_until": None,
+        }
+
+    return _call_store(load)
+
+
+def set_done(task_id: int, done: bool) -> dict[str, Any]:
+    """把任务标为完成或未完成，并返回更新后的任务。"""
+    status = "done" if done else "todo"
+
+    def write() -> dict[str, Any]:
+        updated = db.update_task(int(task_id), {"status": status})
+        if updated is None:
+            raise PetAccessError("任务不存在")
+        return _task_payload(updated)
+
+    return _call_store(write)
+
+
+def quick_add(title: str, due_date: str | None = None) -> dict[str, Any]:
+    """按标题快速新增一条待办。截止日期缺省为今天。"""
+    due_text = due_date if due_date else date.today().isoformat()
+    try:
+        payload = TaskCreate(title=title, due_date=due_text)
+    except ValidationError as exc:
+        raise PetAccessError("任务标题无效") from exc
+
+    def write() -> dict[str, Any]:
+        created = db.create_task(
+            payload.title,
+            payload.detail,
+            payload.project_id,
+            payload.priority,
+            payload.due_date,
+        )
+        return _task_payload(created)
+
+    return _call_store(write)
+
+
+def pet_public_snapshot() -> dict[str, Any]:
+    """给界面用：未登录时只返回提示，不带任务字段。"""
+    try:
+        return pet_snapshot()
+    except PetAccessError as exc:
+        return {"logged_in": False, "detail": exc.detail}

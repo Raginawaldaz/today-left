@@ -37,6 +37,11 @@ final class AppState: ObservableObject {
     }()
     @Published var reminderMode: String = "dialog"
     @Published var reactionBubble: String? = nil
+    @Published var usesMainApp: Bool = {
+        if UserDefaults.standard.object(forKey: "pet_use_main_app") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "pet_use_main_app")
+    }()
+    @Published var connectionMessage: String? = nil
 
     var onPetSizeChanged: ((CGFloat) -> Void)?
     var onBubbleChanged: (() -> Void)?
@@ -45,9 +50,18 @@ final class AppState: ObservableObject {
     private var bubbleResetWork: DispatchWorkItem?
     private var lastDbModDate: Date?
     private let cli: CLIClientProtocol
+    private let switchableCli: SwitchableCLIClient?
 
-    init(cli: CLIClientProtocol = PythonCLIClient()) {
-        self.cli = cli
+    init(cli: CLIClientProtocol? = nil) {
+        if let cli {
+            self.cli = cli
+            self.switchableCli = cli as? SwitchableCLIClient
+        } else {
+            let client = SwitchableCLIClient()
+            self.cli = client
+            self.switchableCli = client
+        }
+        self.switchableCli?.useMainApp = usesMainApp
     }
 
     var petWindowSize: NSSize {
@@ -80,6 +94,7 @@ final class AppState: ObservableObject {
         if isAIWorking { return "AI 思考中... ✨" }
         if let reactionBubble { return reactionBubble }
         if currentAction == .sleep { return nil }
+        if let connectionMessage { return connectionMessage }
         guard let counts = board?.counts else { return nil }
         if counts.drafts > 0 && counts.overdue > 0 {
             return "草稿 \(counts.drafts) · 逾期 \(counts.overdue)!"
@@ -208,13 +223,20 @@ final class AppState: ObservableObject {
     // MARK: - Data Sync & Actions
 
     func refreshAll() {
-        cli.run(["board", "--json"]) { [weak self] data, _ in
-            guard let data, let decoded = try? JSONDecoder().decode(BoardPayload.self, from: data) else { return }
+        cli.run(["board", "--json"]) { [weak self] data, err in
             DispatchQueue.main.async {
-                self?.board = decoded
-                self?.onBubbleChanged?()
+                guard let self else { return }
+                if let data, let decoded = try? JSONDecoder().decode(BoardPayload.self, from: data) {
+                    self.board = decoded
+                    self.connectionMessage = nil
+                } else if self.usesMainApp {
+                    self.board = nil
+                    self.connectionMessage = err ?? "主程序未运行"
+                }
+                self.onBubbleChanged?()
             }
         }
+        if usesMainApp { return }
         cli.run(["projects", "list", "--include-archived", "--json"]) { [weak self] data, _ in
             guard let data, let decoded = try? JSONDecoder().decode([ProjectItem].self, from: data) else { return }
             DispatchQueue.main.async { self?.projects = decoded }
@@ -223,6 +245,17 @@ final class AppState: ObservableObject {
             guard let data, let decoded = try? JSONDecoder().decode(SettingValue.self, from: data) else { return }
             DispatchQueue.main.async { self?.reminderMode = decoded.value == "banner" ? "banner" : "dialog" }
         }
+    }
+
+    func setUsesMainApp(_ enabled: Bool) {
+        usesMainApp = enabled
+        switchableCli?.useMainApp = enabled
+        UserDefaults.standard.set(enabled, forKey: "pet_use_main_app")
+        board = nil
+        connectionMessage = nil
+        refreshAll()
+        let tip = enabled ? "已连接主系统" : "已切回独立清单"
+        performAction(.happy, bubble: tip, duration: 2.0, jump: true)
     }
 
     func refreshDetectedAgents() {
@@ -260,6 +293,10 @@ final class AppState: ObservableObject {
     }
 
     func checkDbFileChanged() {
+        if usesMainApp {
+            refreshAll()
+            return
+        }
         let dbPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".today-left/tasks.db").path
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: dbPath),
               let mod = attrs[.modificationDate] as? Date else { return }
@@ -313,6 +350,11 @@ final class AppState: ObservableObject {
     }
 
     func aiExtract(text: String, completion: @escaping (Bool) -> Void) {
+        if usesMainApp {
+            performAction(.draft, bubble: "请在主窗口整理", duration: 2.2)
+            completion(false)
+            return
+        }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         DispatchQueue.main.async {
@@ -372,11 +414,18 @@ final class AppState: ObservableObject {
         }
     }
 
-    func importDroppedText(_ raw: String) { aiExtract(text: raw) { _ in } }
+    func importDroppedText(_ raw: String) {
+        if usesMainApp {
+            addTask(title: String(raw.prefix(200)), project: nil, priority: "medium", due: nil, status: "todo")
+            return
+        }
+        aiExtract(text: raw) { _ in }
+    }
 
     func importDroppedFiles(_ urls: [URL]) {
+        let status = usesMainApp ? "todo" : "draft"
         for url in urls.prefix(4) {
-            addTask(title: "处理文件：\(url.lastPathComponent)", detail: "文件路径：\(url.path)", project: nil, priority: "medium", due: nil, status: "draft")
+            addTask(title: "处理文件：\(url.lastPathComponent)", detail: "文件路径：\(url.path)", project: nil, priority: "medium", due: nil, status: status)
         }
     }
 
@@ -443,6 +492,7 @@ final class AppState: ObservableObject {
     }
 
     func triggerReminderCheck(slot: String = "manual", force: Bool = false) {
+        if usesMainApp { return }
         var args = ["remind", "--slot", slot, "--json"]
         if force { args.append("--force") }
         cli.run(args) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshAll() } }

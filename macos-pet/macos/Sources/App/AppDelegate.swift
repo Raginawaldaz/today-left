@@ -185,15 +185,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openItem.target = self
         menu.addItem(openItem)
 
-        for (title, sel) in [
-            ("AI 智能整理", #selector(openAICaptureFromMenu)),
-            ("周报摘要", #selector(openWeeklyFromMenu)),
-            ("AI 引擎、大小与自动化设置", #selector(openSettingsFromMenu)),
-        ] {
-            let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
+        if !state.usesMainApp {
+            for (title, sel) in [
+                ("AI 智能整理", #selector(openAICaptureFromMenu)),
+                ("周报摘要", #selector(openWeeklyFromMenu)),
+                ("AI 引擎、大小与自动化设置", #selector(openSettingsFromMenu)),
+            ] {
+                let item = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
+            }
         }
+
+        let modeTitle = state.usesMainApp ? "切回独立清单" : "连接主系统"
+        let modeItem = NSMenuItem(title: modeTitle, action: #selector(toggleMainAppMode), keyEquivalent: "")
+        modeItem.target = self
+        menu.addItem(modeItem)
 
         menu.addItem(NSMenuItem.separator())
         let togglePetTitle = state.petHiddenInMenuBar ? "召唤懒羊羊回桌面 (⌘⇧P)" : "隐藏懒羊羊到菜单栏 (⌘⇧P)"
@@ -365,6 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         contextPanel.orderOut(nil)
         state.wakeUpIfSleeping()
         if boardPanel.isVisible { closeBoard() }
+        if state.usesMainApp {
+            openCard(mode: .today)
+            return
+        }
         if orbitalPanel.isVisible { closeOrbitalMenu(); return }
         state.refreshAll()
         state.orbitalMenuOpen = true
@@ -458,12 +469,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         behaviorEngine?.stopCurrentWalk()
         closeOrbitalMenu()
         contextPanel.orderOut(nil)
-        state.activeCardMode = mode
+        let resolved = state.usesMainApp ? PetCardMode.today : mode
+        state.activeCardMode = resolved
         state.isCardOpen = true
         state.refreshAll()
-        if mode == .weekly { state.loadWeekly(preset: "this-week", includeIncomplete: false) }
-        if mode == .settings { state.refreshDetectedAgents() }
-        positionBoardHuggingPet(for: mode)
+        if resolved == .weekly { state.loadWeekly(preset: "this-week", includeIncomplete: false) }
+        if resolved == .settings { state.refreshDetectedAgents() }
+        positionBoardHuggingPet(for: resolved)
         boardPanel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -472,6 +484,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openAICaptureFromMenu() { openCard(mode: .aiCapture) }
     @objc private func openWeeklyFromMenu() { openCard(mode: .weekly) }
     @objc private func openSettingsFromMenu() { openCard(mode: .settings) }
+
+    @objc private func toggleMainAppMode() {
+        state.setUsesMainApp(!state.usesMainApp)
+        rebuildMenu()
+    }
 
     @objc private func resetPetPosition() {
         behaviorEngine?.stopCurrentWalk()
@@ -521,7 +538,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.updateMenuBarBadge()
         }
         reminderClockTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
-            self?.checkScheduledReminderSlot()
+            guard let self, !self.state.usesMainApp else { return }
+            self.checkScheduledReminderSlot()
         }
     }
 

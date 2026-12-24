@@ -26,6 +26,8 @@ python -m venv venv
 .\venv\Scripts\python.exe run.py
 ```
 
+打开桌面窗口后，右下角会出现小羊。未登录时它只提示先登录；登录后可以点小羊查看今日清单、勾选完成或快速记一笔。主窗口关到托盘后，小羊仍留在桌面上。
+
 只启动本机服务、不打开窗口：
 
 ```powershell
@@ -100,9 +102,11 @@ API Key 按当前登录账户加密保存在本机，不会显示在页面上。
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-## macOS 桌面宠物与跨 Agent Skill（可选扩展）
+## 桌面小羊与 macOS 扩展
 
-如果你在 macOS 上使用，或希望结合 AI Agent（Antigravity / Codex / Claude Code / Cursor）自动录入待办与定时提醒，可查看 [`macos-pet/`](macos-pet/README-ZH.md) 中的独立扩展模块（不影响原版 Windows 加密桌面端）。
+Windows 桌面端自带小羊：登录后读取当前账户的加密清单，不另存明文任务。位置和显隐记在 `data/pet.json`。
+
+macOS 上请先启动主程序并登录，再打开 `TodayLeftPet.app`。桌宠默认连接主系统；菜单里可以切回独立清单。跨 Agent Skill 与命令行仍使用 `~/.today-left/tasks.db`，详见 [`macos-pet/`](macos-pet/README-ZH.md)。
 
 ## 许可
 

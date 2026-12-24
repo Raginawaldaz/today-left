@@ -6,15 +6,17 @@ This guide defines architecture boundaries, coding conventions, and verification
 
 ## Repository Layout & Boundaries
 
-This repository has two cleanly separated subsystems. Keep changes strictly scoped to the subsystem you are working on:
+This repository has two subsystems. Keep unrelated refactors scoped, but the desktop pet now reads the encrypted main app after login:
 
-1. **Core Windows / FastAPI Encrypted App (`app/`, `tests/`, `run.py`)**
+1. **Core desktop / FastAPI Encrypted App (`app/`, `tests/`, `run.py`)**
    - Local FastAPI + in-memory SQLite + AES-GCM encrypted vault + PyWebView desktop wrapper.
    - Never break encryption invariants, `LocalGuardMiddleware`, or Windows path discovery (`app/paths.py`).
+   - Windows shows a sheep overlay from `app/pet_window.py` and `app/pet_desktop.py`. Pet data goes through `app/pet_service.py` into `app/db.py`. Do not write a plaintext task copy for the pet.
    - Run tests with: `pytest -q` (inside the project venv).
 
 2. **macOS Desktop Pet & Cross-Agent Skill (`macos-pet/`)**
-   - Passwordless local companion sharing `~/.today-left/tasks.db` and `~/.today-left/config.json`.
+   - Default mode connects TodayLeftPet to the running main app through `~/.today-left/bridge.json` and `/api/pet/*`. The pet token can open only those pet routes.
+   - Standalone Skill / CLI mode still shares `~/.today-left/tasks.db` and `~/.today-left/config.json`. Do not auto-fallback between the two stores.
    - Zero external Python dependencies (Python 3.10+ stdlib only) and zero external Swift packages (Cocoa / SwiftUI / Carbon only).
 
 ---
@@ -34,6 +36,7 @@ Maintain strict one-way dependencies across layers:
 ### Swift Layers (`macos-pet/macos/Sources/`)
 - `Domain/Models.swift`: Pure `Codable` DTOs and state enums (`SheepAction`, `PetCardMode`).
 - `Services/CLIBridge.swift`: `CLIClientProtocol` and `PythonCLIClient`. Never hardcode absolute user home directories (always resolve via `FileManager.default.homeDirectoryForCurrentUser` or `Bundle.main`).
+- `Services/MainAppClient.swift`: Connects to the main app pet API using `~/.today-left/bridge.json`. `SwitchableCLIClient` selects main-app or standalone CLI; default is main app.
 - `State/PetViewModel.swift`: `AppState` (`ObservableObject`), single source of truth for board data, AI calls, pet size, and reactive animations.
 - `State/PetBehaviorEngine.swift`: Autonomous pet behavior & stroll scheduler, decoupled from window setup.
 - `UI/Theme.swift`: `CreamTheme` palette & `SpriteLoader` (loads sprites from `Bundle.main`).
@@ -46,10 +49,10 @@ Maintain strict one-way dependencies across layers:
 
 ## Development Rules
 
-1. **No hardcoded personal paths or secrets**: Never commit `/Users/<name>`, API keys, `tasks.db`, `config.json`, or compiled `dist/*.app` bundles.
-2. **Preserve transparent click-through ergonomics**: Keep `PetWindow` tightly bounded to the pet sprite and keep status bubbles in a separate `ignoresMouseEvents = true` window so clicks above/beside the pet are never blocked.
+1. **No hardcoded personal paths or secrets**: Never commit `/Users/<name>`, API keys, `tasks.db`, `config.json`, `bridge.json`, or compiled `dist/*.app` bundles.
+2. **Preserve transparent click-through ergonomics**: Keep `PetWindow` tightly bounded to the pet sprite and keep status bubbles in a separate `ignoresMouseEvents = true` window so clicks above/beside the pet are never blocked. On Windows, keep the speech bubble click-through and keep the sheep window tight to the sprite.
 3. **Sync Skill scripts after CLI/core edits**: Whenever modifying `macos-pet/core/*` or `macos-pet/cli/today_left_cli.py`, run `bash macos-pet/skill/install.sh` (or sync `core/` + `today_left_cli.py` into `~/.agents/skills/today-left/scripts/`) before restarting `TodayLeftPet.app`.
 4. **Always run verification before committing**:
-   - Python tests: `python3 -m unittest discover -s macos-pet/tests -v`
+   - Python tests: `pytest -q` for `tests/`, and `python3 -m unittest discover -s macos-pet/tests -v` for the Skill store
    - Swift build (on macOS): `bash macos-pet/macos/build_app.sh`
    - Check for stray hardcoded user paths: `grep -rn "/Users/" macos-pet/ --exclude-dir=dist`

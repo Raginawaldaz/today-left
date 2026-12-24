@@ -36,6 +36,7 @@ swiftc \
   -o "$BUILD_APP/Contents/MacOS/$APP_NAME" \
   "$ROOT_DIR/macos/Sources/Domain/Models.swift" \
   "$ROOT_DIR/macos/Sources/Services/CLIBridge.swift" \
+  "$ROOT_DIR/macos/Sources/Services/MainAppClient.swift" \
   "$ROOT_DIR/macos/Sources/UI/Theme.swift" \
   "$ROOT_DIR/macos/Sources/State/PetViewModel.swift" \
   "$ROOT_DIR/macos/Sources/State/PetBehaviorEngine.swift" \

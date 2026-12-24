@@ -19,6 +19,8 @@ from webview.window import Window
 from app.logging_setup import get_logger, is_debug, setup_logging
 from app.main import app
 from app.paths import icon_path
+from app.pet_bridge import start_bridge, stop_bridge
+from app.pet_desktop import PetDesktop
 from app.tray import TrayIcon
 
 WEEKLY_EXPORT_SUFFIX = ".txt"
@@ -203,34 +205,63 @@ class CloseToTraySession:
             get_logger().exception("desktop_quit_failed")
 
 
-def bind_close_to_tray(window: Window) -> CloseToTraySession:
+def bind_close_to_tray(
+    window: Window,
+    pet: PetDesktop | None = None,
+    session: CloseToTraySession | None = None,
+) -> CloseToTraySession:
     """拦截关闭并挂上托盘图标。"""
-    session = CloseToTraySession(window)
-    tray = TrayIcon(icon_path(), session.show_window, session.quit_app)
+    active = session or CloseToTraySession(window)
+
+    def quit_app() -> None:
+        _shutdown_pet(pet)
+        active.quit_app()
+
+    tray = TrayIcon(
+        icon_path(),
+        active.show_window,
+        quit_app,
+        on_toggle_pet=None if pet is None else pet.toggle_pet,
+        pet_hidden=None if pet is None else pet.pet_hidden,
+    )
+    if pet is not None:
+        pet.bind_tray(tray)
+        pet.bind_quit(quit_app)
 
     def on_before_show() -> None:
         try:
             tray.start()
         except Exception:
             get_logger().exception("desktop_tray_start_failed")
-            session.tray_ready = False
-            return
-        session.tray_ready = tray.is_running
+            active.tray_ready = False
+        else:
+            active.tray_ready = tray.is_running
+        if pet is not None:
+            pet.start()
 
     def on_closing() -> bool | None:
-        result = session.handle_closing()
+        result = active.handle_closing()
         if result is False:
             return False
+        _shutdown_pet(pet)
         _stop_tray(tray)
         return result
 
     def on_closed() -> None:
+        _shutdown_pet(pet)
         _stop_tray(tray)
 
     window.events.before_show += on_before_show
     window.events.closing += on_closing
     window.events.closed += on_closed
-    return session
+    return active
+
+
+def _shutdown_pet(pet: PetDesktop | None) -> None:
+    if pet is None:
+        return
+    pet.stop()
+    pet.destroy_card()
 
 
 def _stop_tray(tray: TrayIcon) -> None:
@@ -262,6 +293,8 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
     set_windows_app_user_model_id()
     chosen = port or find_free_port()
     server = start_server(chosen)
+    pet: PetDesktop | None = None
+    start_bridge(chosen)
     try:
         window = webview.create_window(
             "today-left",
@@ -272,12 +305,18 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
         )
         if window is None:
             raise RuntimeError("桌面窗口创建失败")
-        bind_close_to_tray(window)
+        session = CloseToTraySession(window)
+        if sys.platform == WINDOWS_PLATFORM:
+            pet = PetDesktop(chosen, session)
+            pet.create_card_window()
+        bind_close_to_tray(window, pet, session)
         _start_webview()
     except Exception:
         get_logger().exception("desktop_window_failed")
         raise
     finally:
+        _shutdown_pet(pet)
+        stop_bridge()
         server.should_exit = True
 
 

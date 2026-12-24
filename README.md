@@ -26,6 +26,8 @@ Double-click `run.bat`, or:
 .\venv\Scripts\python.exe run.py
 ```
 
+After the desktop window opens, a sheep appears at the bottom-right. It asks you to sign in first. After login, click the sheep to see today's list, mark items done, or add a task. Closing the main window to the tray leaves the sheep on the desktop.
+
 To start only the local server without opening a window:
 
 ```powershell
@@ -100,9 +102,11 @@ You can copy this exe to the desktop and double-click it to run. If `D:\today-le
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
-## macOS Companion & Cross-Agent Skill
+## Desktop sheep and macOS companion
 
-If you use macOS or AI coding agents (Antigravity, Codex, Claude Code, Cursor), see [`macos-pet/`](macos-pet/README.md) for an optional standalone native desktop pet, passwordless local CLI, and cross-agent Skill built on the same daily workflow.
+The Windows desktop app includes the sheep. After login it reads the current account's encrypted list and does not keep a plaintext task copy. Position and visibility are stored in `data/pet.json`.
+
+On macOS, start and sign in to the main app first, then open `TodayLeftPet.app`. The pet connects to the main app by default; the menu can switch back to the standalone list. The cross-agent Skill and CLI still use `~/.today-left/tasks.db`. See [`macos-pet/`](macos-pet/README.md).
 
 ## License
 

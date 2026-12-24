@@ -214,6 +214,9 @@ function bind() {
 
 async function boot() {
   bindAuth(enterApp);
+  window.addEventListener("focus", () => {
+    if (state.loggedIn) refresh();
+  });
   window.addEventListener("today-left:unauthorized", async () => {
     if (!state.loggedIn) return;
     const status = await api.authStatus().catch(() => ({ has_accounts: true }));

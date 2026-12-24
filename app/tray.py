@@ -11,6 +11,8 @@ from app.logging_setup import get_logger
 
 TRAY_TOOLTIP = "today-left"
 MENU_OPEN_TEXT = "打开"
+MENU_HIDE_PET_TEXT = "隐藏小羊"
+MENU_SHOW_PET_TEXT = "显示小羊"
 MENU_QUIT_TEXT = "退出"
 WINDOWS_PLATFORM = "win32"
 
@@ -23,13 +25,18 @@ class TrayIcon:
         icon_file: Path,
         on_open: Callable[[], None],
         on_quit: Callable[[], None],
+        on_toggle_pet: Callable[[], None] | None = None,
+        pet_hidden: Callable[[], bool] | None = None,
     ) -> None:
         self._icon_file = icon_file
         self._on_open = on_open
         self._on_quit = on_quit
+        self._on_toggle_pet = on_toggle_pet
+        self._pet_hidden = pet_hidden
         # pythonnet 控件没有稳定的静态类型
         self._notify: Any = None
         self._menu: Any = None
+        self._pet_item: Any = None
 
     @property
     def is_running(self) -> bool:
@@ -62,11 +69,31 @@ class TrayIcon:
         open_item.Click += self._handle_open
         quit_item.Click += self._handle_quit
         menu.Items.Add(open_item)
+        if self._on_toggle_pet is not None:
+            pet_item = winforms.ToolStripMenuItem(self._pet_menu_text())
+            pet_item.Click += self._handle_toggle_pet
+            menu.Items.Add(pet_item)
+            self._pet_item = pet_item
         menu.Items.Add(quit_item)
         notify.ContextMenuStrip = menu
         notify.MouseClick += self._handle_mouse_click
         self._notify = notify
         self._menu = menu
+
+    def refresh_pet_menu(self) -> None:
+        """按当前显隐状态更新托盘里的小羊菜单文字。"""
+        if self._pet_item is None:
+            return
+        _invoke_on_ui(self._refresh_pet_menu)
+
+    def _refresh_pet_menu(self) -> None:
+        if self._pet_item is None:
+            return
+        self._pet_item.Text = self._pet_menu_text()
+
+    def _pet_menu_text(self) -> str:
+        hidden = bool(self._pet_hidden()) if self._pet_hidden is not None else False
+        return MENU_SHOW_PET_TEXT if hidden else MENU_HIDE_PET_TEXT
 
     def _stop_winforms(self) -> None:
         notify = self._notify
@@ -88,6 +115,12 @@ class TrayIcon:
 
     def _handle_quit(self, _sender: object, _args: object) -> None:
         self._on_quit()
+
+    def _handle_toggle_pet(self, _sender: object, _args: object) -> None:
+        if self._on_toggle_pet is None:
+            return
+        self._on_toggle_pet()
+        self._refresh_pet_menu()
 
 
 def _load_winforms() -> tuple[Any, Any]:

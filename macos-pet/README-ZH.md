@@ -4,13 +4,13 @@
 
 基于 `today-left` 核心工作流（待确认草稿、今日五分组看板、项目管理、AI 智能拆解、周报生成）蒸馏扩展的 **macOS 原生桌面宠物 + 跨 Agent Skill + 本机免密 CLI**。
 
-> **与原版完全隔离**：不修改 `app/` 下原有的 Windows / FastAPI / 加密保险库代码。`macos-pet/` 仅依赖 Python 标准库与 macOS 原生 Swift/SwiftUI/AppKit（macOS 14+），零外部 pip 依赖。
+> **默认连接主系统**：先启动并登录主程序，桌宠通过 `~/.today-left/bridge.json` 读取当前账户清单。菜单可切回独立模式，继续使用 `~/.today-left/tasks.db`。跨 Agent Skill 仍只读写独立库。`macos-pet/` 仅依赖 Python 标准库与 macOS 原生 Swift/SwiftUI/AppKit（macOS 14+），零外部 pip 依赖。
 
 ---
 
 ## 核心特性
 
-- **跨 Agent 通用 Skill（`skill/SKILL.md`）**：一次安装同时适配 Antigravity、Codex、Claude Code、Cursor 等所有支持 `SKILL.md` 的 Agent，共用同一份本地 SQLite 数据库（`~/.today-left/tasks.db`）。
+- **跨 Agent 通用 Skill（`skill/SKILL.md`）**：一次安装同时适配 Antigravity、Codex、Claude Code、Cursor 等所有支持 `SKILL.md` 的 Agent，共用同一份本地 SQLite 数据库（`~/.today-left/tasks.db`）。桌宠连接主系统时，Skill 写入的独立库不会自动出现在主程序清单里。
 - **macOS 原生桌面悬浮宠物（`TodayLeftPet.app`）**：
   - 紧贴角色轮廓的可缩放透明悬浮窗（`56px–132px` 自由调节），支持拖到屏幕四角（含右上角），外部区域零点击遮挡。
   - **单击小羊**：围绕小羊绽放 **三选一弧形气泡**（`今日` / `AI 整理` / `周报`），靠顶边时自动向下翻转展开。

@@ -143,6 +143,11 @@ def log_path() -> Path:
     return data_dir() / "today-left.log"
 
 
+def pet_state_path() -> Path:
+    """返回桌宠窗口位置与显隐状态路径，不含任务内容。"""
+    return data_dir() / "pet.json"
+
+
 def _resolve_persistent_data_dir() -> Path:
     if not is_frozen():
         discovered = _discovered_project_data_dir()

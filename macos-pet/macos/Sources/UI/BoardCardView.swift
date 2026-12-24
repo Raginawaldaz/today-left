@@ -158,7 +158,7 @@ struct BoardCardView: View {
                 .buttonStyle(.plain)
             }
 
-            if state.activeCardMode == .today {
+            if state.activeCardMode == .today && !state.usesMainApp {
                 iconHeaderBtn(icon: "folder", tip: "项目管理") {
                     state.activeCardMode = .projects
                     onResizeForMode(.projects)
@@ -315,7 +315,7 @@ struct BoardCardView: View {
                                 Text("🐑 今天还是空的")
                                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
                                     .foregroundColor(CreamTheme.ink)
-                                Text("在上方记一笔，或点「AI 整理」自动拆解待办")
+                                Text(state.usesMainApp ? "在上方记一笔，或到主窗口添加待办" : "在上方记一笔，或点「AI 整理」自动拆解待办")
                                     .font(.system(size: 11, design: .rounded))
                                     .foregroundColor(CreamTheme.muted)
                             }

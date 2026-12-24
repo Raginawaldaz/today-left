@@ -43,21 +43,23 @@ struct OrbitalArcView: View {
             ) { onSelectMode(.today) }
             .offset(x: -74, y: sign * 12)
 
-            orbitalButton(
-                icon: "sparkles",
-                label: "AI 整理",
-                badge: drafts > 0 ? "\(drafts)" : nil,
-                tint: CreamTheme.honey
-            ) { onSelectMode(.aiCapture) }
-            .offset(x: 0, y: sign * 38)
+            if !state.usesMainApp {
+                orbitalButton(
+                    icon: "sparkles",
+                    label: "AI 整理",
+                    badge: drafts > 0 ? "\(drafts)" : nil,
+                    tint: CreamTheme.honey
+                ) { onSelectMode(.aiCapture) }
+                .offset(x: 0, y: sign * 38)
 
-            orbitalButton(
-                icon: "doc.text",
-                label: "周报",
-                badge: nil,
-                tint: CreamTheme.berry
-            ) { onSelectMode(.weekly) }
-            .offset(x: 74, y: sign * 12)
+                orbitalButton(
+                    icon: "doc.text",
+                    label: "周报",
+                    badge: nil,
+                    tint: CreamTheme.berry
+                ) { onSelectMode(.weekly) }
+                .offset(x: 74, y: sign * 12)
+            }
         }
         .frame(width: 244, height: 118)
     }
@@ -134,8 +136,10 @@ struct PetContextCardView: View {
             Divider().overlay(CreamTheme.border)
 
             VStack(spacing: 3) {
-                menuRow(icon: "sparkles.rectangle.stack", tint: CreamTheme.honey, title: "AI 引擎与定时设置") { onAction("settings") }
-                menuRow(icon: "bell.badge", tint: CreamTheme.coral, title: "立即测试提醒弹窗") { onAction("remind") }
+                if !state.usesMainApp {
+                    menuRow(icon: "sparkles.rectangle.stack", tint: CreamTheme.honey, title: "AI 引擎与定时设置") { onAction("settings") }
+                    menuRow(icon: "bell.badge", tint: CreamTheme.coral, title: "立即测试提醒弹窗") { onAction("remind") }
+                }
                 menuRow(icon: "menubar.arrow.up.rectangle", tint: CreamTheme.sky, title: "隐藏到顶部菜单栏") { onAction("hide") }
                 menuRow(icon: "power", tint: CreamTheme.muted, title: "退出懒羊羊") { onAction("quit") }
             }

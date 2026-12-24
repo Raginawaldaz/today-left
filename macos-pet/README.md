@@ -4,13 +4,13 @@
 
 An optional, standalone **macOS native desktop pet + cross-agent Skill + passwordless local CLI** companion built on the core task workflow of `today-left` (`draft` confirmation, 5-group Today Board, project management, AI task extraction, and weekly reporting).
 
-> **Non-intrusive to upstream:** The original Windows + FastAPI + encrypted vault app in `app/` is completely untouched. Everything in `macos-pet/` is self-contained and uses Python's standard library plus native Swift/SwiftUI/AppKit (macOS 14+).
+> **Connects to the main app by default:** Start and sign in to the main app first. The pet reads the current account list through `~/.today-left/bridge.json`. The menu can switch back to standalone mode and `~/.today-left/tasks.db`. The cross-agent Skill still uses the standalone store. `macos-pet/` uses Python's standard library plus native Swift/SwiftUI/AppKit (macOS 14+).
 
 ---
 
 ## Highlights
 
-- **Cross-Agent Skill (`skill/SKILL.md`)**: Works across Antigravity, Codex, Claude Code, Cursor, and any `SKILL.md`-compatible agent, sharing one local SQLite database (`~/.today-left/tasks.db`).
+- **Cross-Agent Skill (`skill/SKILL.md`)**: Works across Antigravity, Codex, Claude Code, Cursor, and any `SKILL.md`-compatible agent, sharing one local SQLite database (`~/.today-left/tasks.db`). While the pet is connected to the main app, Skill writes stay in that standalone database.
 - **Native macOS Desktop Pet (`TodayLeftPet.app`)**:
   - Tight, resizable transparent floating sheep (`56px–132px`, zero click-blocking outside the pet, draggable to all screen corners including top-right).
   - Click anywhere on the sheep to bloom a flip-aware **3-option orbital arc** (`Today` / `AI Capture` / `Weekly`).

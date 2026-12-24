@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>今日还差</title>
+  <link rel="stylesheet" href="/static/pet/card.css" />
+</head>
+<body>
+  <header class="head">
+    <img class="sheep" src="/static/pet/sheep_menubar.png" alt="" />
+    <div class="titles">
+      <strong id="card-title">今天还差</strong>
+      <span id="card-sub">小羊看板</span>
+    </div>
+    <button type="button" id="open-main" class="ghost">打开</button>
+    <button type="button" id="close-card" class="ghost" aria-label="关闭">×</button>
+  </header>
+
+  <p id="login-hint" class="hint" hidden>请先在主窗口登录，小羊才能看到你的清单。</p>
+
+  <form id="quick-form" class="quick" hidden>
+    <input id="quick-title" maxlength="200" placeholder="写下一件事" autocomplete="off" />
+    <button type="submit">记下</button>
+  </form>
+
+  <div id="groups" class="groups"></div>
+  <script src="/static/pet/card.js"></script>
+</body>
+</html>

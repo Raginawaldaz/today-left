@@ -1,0 +1,101 @@
+"""桌宠表情、气泡文案、位置限制、状态文件和分层窗口提交。"""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+from app.pet_window import bubble_text, clamp_origin, load_pet_state, save_pet_state, sprite_name
+
+
+def test_bubble_asks_login_without_task_text() -> None:
+    text = bubble_text({"logged_in": False, "detail": "请先登录"})
+    assert text == "请先登录"
+
+
+def test_bubble_prefers_overdue() -> None:
+    snapshot = {
+        "logged_in": True,
+        "counts": {"overdue": 2, "remaining": 5, "done_today": 0, "drafts": 0},
+    }
+    assert bubble_text(snapshot) == "逾期 2 件啦!"
+
+
+def test_bubble_remaining_and_clear() -> None:
+    remaining = {
+        "logged_in": True,
+        "counts": {"overdue": 0, "remaining": 3, "done_today": 1, "drafts": 0},
+    }
+    cleared = {
+        "logged_in": True,
+        "counts": {"overdue": 0, "remaining": 0, "done_today": 2, "drafts": 0},
+    }
+    assert bubble_text(remaining) == "还差 3 件"
+    assert bubble_text(cleared) is None
+
+
+def test_sprite_follows_task_state() -> None:
+    logged_out = {"logged_in": False}
+    overdue = {"logged_in": True, "counts": {"overdue": 1, "remaining": 1, "done_today": 0}}
+    cleared = {"logged_in": True, "counts": {"overdue": 0, "remaining": 0, "done_today": 2}}
+    idle = {"logged_in": True, "counts": {"overdue": 0, "remaining": 2, "done_today": 0}}
+    assert sprite_name(logged_out) == "sheep_idle"
+    assert sprite_name(overdue) == "sheep_urgent"
+    assert sprite_name(cleared) == "sheep_happy"
+    assert sprite_name(idle) == "sheep_idle"
+    assert sprite_name(idle, happy=True) == "sheep_happy"
+
+
+def test_clamp_origin_keeps_window_inside_work_area() -> None:
+    area = (0, 0, 1920, 1040)
+    assert clamp_origin(-40, -10, 100, 100, area) == (0, 0)
+    assert clamp_origin(1900, 1000, 100, 100, area) == (1820, 940)
+
+
+def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    save_pet_state(hidden=True, x=120, y=340)
+    loaded = load_pet_state()
+    assert loaded == {"hidden": True, "x": 120, "y": 340}
+    raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
+    assert "title" not in raw
+    assert "task" not in raw
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")
+@pytest.mark.parametrize(
+    ("click_through", "width", "height"),
+    [(True, 220, 36), (False, 100, 100)],
+)
+def test_layered_update_after_hide_before_first_paint(
+    click_through: bool, width: int, height: int
+) -> None:
+    from app.pet_window import (
+        _apply_layered_style,
+        _layered_form,
+        _load_winforms,
+        _update_layered,
+    )
+
+    winforms, drawing = _load_winforms()
+    form = _layered_form(winforms)
+    form.Width = width
+    form.Height = height
+    form.Left = 40
+    form.Top = 40
+    form.Show()
+    _apply_layered_style(form, click_through=click_through)
+    bitmap = drawing.Bitmap(width, height, drawing.Imaging.PixelFormat.Format32bppArgb)
+    graphics = drawing.Graphics.FromImage(bitmap)
+    graphics.Clear(drawing.Color.Transparent)
+    graphics.Dispose()
+    try:
+        form.Hide()
+        assert _update_layered(form, bitmap) is True
+        form.Show()
+        assert _update_layered(form, bitmap) is True
+    finally:
+        form.Close()
+        form.Dispose()
+        bitmap.Dispose()

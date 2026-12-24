@@ -1,0 +1,206 @@
+"""桌面进程里的小羊与今日卡片编排：创建、显隐、定位和退出清理。"""
+
+from __future__ import annotations
+
+import sys
+from typing import Any
+
+from app.logging_setup import get_logger
+from app.pet_card import PetCardApi
+from app.pet_service import pet_public_snapshot
+from app.pet_window import (
+    PET_WINDOW_SIZE,
+    WindowsPet,
+    clamp_origin,
+)
+
+WINDOWS_PLATFORM = "win32"
+CARD_WIDTH = 320
+CARD_HEIGHT = 400
+CARD_GAP = 8
+CARD_TITLE = "today-left-pet-card"
+
+
+class PetDesktop:
+    """把 Windows 小羊、今日卡片和主窗口绑在同一桌面进程里。"""
+
+    def __init__(self, port: int, main_session: Any) -> None:
+        self._port = port
+        self._main_session = main_session
+        self._card: Any = None
+        self._pet: WindowsPet | None = None
+        self._card_open = False
+        self._tray: Any = None
+        self._quit = main_session.quit_app
+        self._allow_card_close = False
+
+    def bind_tray(self, tray: Any) -> None:
+        self._tray = tray
+
+    def bind_quit(self, quit_app: object) -> None:
+        if callable(quit_app):
+            self._quit = quit_app
+
+    def create_card_window(self) -> Any:
+        """在 webview.start() 之前隐藏创建卡片窗口，避免登录后被清掉 Cookie。"""
+        import webview
+
+        api = PetCardApi(self.show_main, self.hide_card, self.refresh_pet)
+        window = webview.create_window(
+            CARD_TITLE,
+            f"http://127.0.0.1:{self._port}/static/pet/card.html",
+            js_api=api,
+            width=CARD_WIDTH,
+            height=CARD_HEIGHT,
+            hidden=True,
+            frameless=True,
+            easy_drag=True,
+            on_top=True,
+            resizable=False,
+            shadow=True,
+        )
+        if window is None:
+            raise RuntimeError("桌宠卡片窗口创建失败")
+        window.events.closing += self._on_card_closing
+        self._card = window
+        return window
+
+    def start(self) -> None:
+        """主窗口显示后启动小羊。失败只记日志。"""
+        if sys.platform != WINDOWS_PLATFORM:
+            return
+        try:
+            pet = WindowsPet(
+                on_toggle_card=self.toggle_card,
+                on_open_main=self.show_main,
+                on_hide=self.hide_pet,
+                on_quit=self._quit,
+                load_snapshot=pet_public_snapshot,
+            )
+            pet.start()
+            self._pet = pet
+            if pet.is_hidden:
+                self.hide_card()
+        except Exception:
+            get_logger().exception("pet_start_failed")
+            self._pet = None
+
+    def stop(self) -> None:
+        """退出前收起卡片并关掉小羊窗口。"""
+        self.hide_card()
+        pet = self._pet
+        self._pet = None
+        if pet is None:
+            return
+        try:
+            pet.stop()
+        except Exception:
+            get_logger().exception("pet_stop_failed")
+
+    def destroy_card(self) -> None:
+        """真正销毁卡片窗口，让进程可以结束。"""
+        card = self._card
+        self._card = None
+        self._card_open = False
+        self._allow_card_close = True
+        if card is None:
+            return
+        try:
+            card.destroy()
+        except Exception:
+            get_logger().exception("pet_card_destroy_failed")
+
+    def toggle_card(self) -> None:
+        if self._card_open:
+            self.hide_card()
+            return
+        self.show_card()
+
+    def show_card(self) -> None:
+        card = self._card
+        if card is None:
+            return
+        try:
+            self._place_card()
+            card.show()
+            self._card_open = True
+        except Exception:
+            get_logger().exception("pet_card_show_failed")
+
+    def hide_card(self) -> None:
+        card = self._card
+        self._card_open = False
+        if card is None:
+            return
+        try:
+            card.hide()
+        except Exception:
+            get_logger().exception("pet_card_hide_failed")
+
+    def show_main(self) -> None:
+        self._main_session.show_window()
+
+    def hide_pet(self) -> None:
+        self.hide_card()
+        pet = self._pet
+        if pet is None:
+            return
+        pet.set_hidden(True)
+        self._refresh_tray_menu()
+
+    def toggle_pet(self) -> None:
+        pet = self._pet
+        if pet is None:
+            return
+        pet.toggle_hidden()
+        if pet.is_hidden:
+            self.hide_card()
+        self._refresh_tray_menu()
+
+    def pet_hidden(self) -> bool:
+        pet = self._pet
+        return True if pet is None else pet.is_hidden
+
+    def refresh_pet(self) -> None:
+        pet = self._pet
+        if pet is None:
+            return
+        pet.refresh()
+
+    def _place_card(self) -> None:
+        card = self._card
+        pet = self._pet
+        if card is None:
+            return
+        if pet is None:
+            return
+        import webview
+
+        screens = webview.screens
+        screen = screens[0] if screens else None
+        if screen is None:
+            area = (0, 0, 1920, 1080)
+        else:
+            area = (int(screen.x), int(screen.y), int(screen.x + screen.width), int(screen.y + screen.height))
+        pet_x, pet_y = pet.origin()
+        x = pet_x - CARD_WIDTH - CARD_GAP
+        y = pet_y + PET_WINDOW_SIZE - CARD_HEIGHT
+        if x < area[0] + CARD_GAP:
+            x = pet_x + PET_WINDOW_SIZE + CARD_GAP
+        x, y = clamp_origin(x, y, CARD_WIDTH, CARD_HEIGHT, area)
+        card.move(x, y)
+
+    def _on_card_closing(self) -> bool | None:
+        if self._allow_card_close:
+            return None
+        self.hide_card()
+        return False
+
+    def _refresh_tray_menu(self) -> None:
+        tray = self._tray
+        if tray is None:
+            return
+        try:
+            tray.refresh_pet_menu()
+        except Exception:
+            get_logger().exception("pet_tray_menu_failed")
