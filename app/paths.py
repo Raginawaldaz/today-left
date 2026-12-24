@@ -1,7 +1,8 @@
-"""资源目录与数据目录。打包后静态文件在 _MEIPASS，用户数据在项目 data。"""
+"""资源目录与数据目录。源码数据在项目 data；打包 exe 在固定盘根目录查找或创建 today-left/data。"""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 from pathlib import Path
@@ -9,8 +10,17 @@ from pathlib import Path
 DATA_DIR_NAME = "data"
 APP_DIR_NAME = "app"
 RUN_FILE_NAME = "run.py"
+PROJECT_DIR_NAME = "today-left"
 REMEMBER_APP_NAME = "today-left"
 REMEMBER_FILE_NAME = "data_dir.txt"
+SYSTEM_DRIVE_LETTER = "C"
+PREFERRED_DRIVE_LETTER = "D"
+DRIVE_TYPE_FIXED = 3
+DRIVE_LETTER_COUNT = 26
+DRIVE_LETTER_FIRST = "A"
+DRIVE_LETTER_LAST_BEFORE_C = "B"
+DRIVE_LETTER_FIRST_AFTER_D = "E"
+DRIVE_LETTER_LAST = "Z"
 
 
 def is_frozen() -> bool:
@@ -128,6 +138,16 @@ def log_path() -> Path:
 
 
 def _resolve_persistent_data_dir() -> Path:
+    if not is_frozen():
+        discovered = _discovered_project_data_dir()
+        if discovered is None:
+            return (project_root() / DATA_DIR_NAME).resolve()
+        write_remembered_data_dir(discovered)
+        return discovered
+    ensured = _ensure_today_left_data_dir()
+    if ensured is not None:
+        write_remembered_data_dir(ensured)
+        return ensured
     discovered = _discovered_project_data_dir()
     if discovered is not None:
         write_remembered_data_dir(discovered)
@@ -154,3 +174,186 @@ def _can_use_data_dir(path: Path) -> bool:
     except OSError:
         return False
     return path.is_dir()
+
+
+def _list_fixed_drive_roots() -> list[Path]:
+    """返回本机固定本地盘的根路径；非 Windows 或查询失败时返回空列表。"""
+    if sys.platform != "win32":
+        return []
+    try:
+        kernel32 = ctypes.windll.kernel32
+        bitmask = int(kernel32.GetLogicalDrives())
+    except (AttributeError, OSError, ValueError):
+        return []
+    roots: list[Path] = []
+    for index in range(DRIVE_LETTER_COUNT):
+        if bitmask & (1 << index) == 0:
+            continue
+        letter = chr(ord(DRIVE_LETTER_FIRST) + index)
+        root_text = f"{letter}:\\"
+        try:
+            drive_type = int(kernel32.GetDriveTypeW(root_text))
+        except (AttributeError, OSError, ValueError):
+            continue
+        if drive_type == DRIVE_TYPE_FIXED:
+            roots.append(Path(root_text))
+    return roots
+
+
+def _drive_letter(root: Path) -> str:
+    """从真实盘根或测试用单字母目录名解析盘符。"""
+    name = root.name
+    if len(name) == 1 and name.isalpha():
+        return name.upper()
+    drive = root.drive
+    if drive:
+        return drive[0].upper()
+    anchor = root.anchor
+    if anchor:
+        return anchor[0].upper()
+    return ""
+
+
+def _drive_sort_key(root: Path) -> tuple[int, int, str]:
+    letter = _drive_letter(root)
+    is_system_drive = 1 if letter == SYSTEM_DRIVE_LETTER else 0
+    if letter == PREFERRED_DRIVE_LETTER:
+        rank = 0
+    elif letter and DRIVE_LETTER_FIRST_AFTER_D <= letter <= DRIVE_LETTER_LAST:
+        rank = ord(letter) - ord(DRIVE_LETTER_FIRST_AFTER_D) + 1
+    elif letter == DRIVE_LETTER_FIRST:
+        rank = DRIVE_LETTER_COUNT
+    elif letter == DRIVE_LETTER_LAST_BEFORE_C:
+        rank = DRIVE_LETTER_COUNT + 1
+    else:
+        rank = DRIVE_LETTER_COUNT + 2
+    return (is_system_drive, rank, letter)
+
+
+def _ordered_drive_roots(roots: list[Path]) -> list[Path]:
+    """非 C 盘在前且 D 优先，C 盘放在最后。"""
+    return sorted(roots, key=_drive_sort_key)
+
+
+def _today_left_root_on_drive(drive_root: Path) -> Path | None:
+    """只检查盘根下 today-left 是否为目录，不读取其中内容。"""
+    candidate = drive_root / PROJECT_DIR_NAME
+    try:
+        if candidate.is_dir():
+            return candidate
+    except OSError:
+        return None
+    return None
+
+
+def _find_existing_today_left_root() -> Path | None:
+    """按盘符顺序查找已存在的 today-left 目录。"""
+    for drive_root in _ordered_drive_roots(_list_fixed_drive_roots()):
+        found = _today_left_root_on_drive(drive_root)
+        if found is not None:
+            return found
+    return None
+
+
+def _preferred_create_root(roots: list[Path]) -> Path | None:
+    """选择创建盘：第一个非 C 固定盘，否则 C 盘。"""
+    ordered = _ordered_drive_roots(roots)
+    for drive_root in ordered:
+        if _drive_letter(drive_root) != SYSTEM_DRIVE_LETTER:
+            return drive_root
+    if ordered:
+        return ordered[0]
+    return None
+
+
+def _ensure_dir(path: Path) -> bool:
+    """确保路径是目录。已存在且为目录则复用；同名文件不覆盖。"""
+    try:
+        if path.is_dir():
+            return True
+        if path.exists():
+            return False
+        path.mkdir(parents=False, exist_ok=False)
+        return True
+    except FileExistsError:
+        try:
+            return path.is_dir()
+        except OSError:
+            return False
+    except OSError:
+        return False
+
+
+def _ensure_data_under(root: Path) -> Path | None:
+    """确保 today-left/data 存在；data 若被同名文件占用则失败。"""
+    data_path = root / DATA_DIR_NAME
+    if not _ensure_dir(data_path):
+        return None
+    try:
+        return data_path.resolve()
+    except OSError:
+        return None
+
+
+def _ensure_today_left_data_dir() -> Path | None:
+    """查找或创建 today-left/data。找不到固定盘时返回 None。"""
+    roots = _ordered_drive_roots(_list_fixed_drive_roots())
+    if not roots:
+        return None
+    reused = _reuse_existing_today_left_data()
+    if reused is not None:
+        return reused
+    # 创建前再确认一次，避免查找结束后目录刚出现又新建一份
+    reused = _reuse_existing_today_left_data()
+    if reused is not None:
+        return reused
+    if _existing_data_blocked_by_file():
+        return None
+    return _create_today_left_data(roots)
+
+
+def _reuse_existing_today_left_data() -> Path | None:
+    found = _find_existing_today_left_root()
+    if found is None:
+        return None
+    return _ensure_data_under(found)
+
+
+def _existing_data_blocked_by_file() -> bool:
+    found = _find_existing_today_left_root()
+    if found is None:
+        return False
+    data_path = found / DATA_DIR_NAME
+    try:
+        return data_path.exists() and not data_path.is_dir()
+    except OSError:
+        return False
+
+
+def _create_today_left_data(roots: list[Path]) -> Path | None:
+    preferred = _preferred_create_root(roots)
+    create_order = list(roots)
+    if preferred is not None and preferred in create_order:
+        create_order.remove(preferred)
+        create_order.insert(0, preferred)
+    for drive_root in create_order:
+        created = _create_today_left_on_drive(drive_root)
+        if created is not None:
+            return created
+    return None
+
+
+def _create_today_left_on_drive(drive_root: Path) -> Path | None:
+    root = drive_root / PROJECT_DIR_NAME
+    existing = _today_left_root_on_drive(drive_root)
+    if existing is not None:
+        return _ensure_data_under(existing)
+    try:
+        blocked = root.exists() and not root.is_dir()
+    except OSError:
+        return None
+    if blocked:
+        return None
+    if not _ensure_dir(root):
+        return None
+    return _ensure_data_under(root)
