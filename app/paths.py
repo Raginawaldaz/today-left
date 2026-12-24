@@ -148,6 +148,11 @@ def pet_state_path() -> Path:
     return data_dir() / "pet.json"
 
 
+def pet_custom_dir() -> Path:
+    """返回自定义桌宠图片和名字的目录，不含任务内容。"""
+    return data_dir() / "pet_custom"
+
+
 def remember_login_path() -> Path:
     """返回记住登录凭据的加密文件路径。"""
     return data_dir() / "remember_login.bin"

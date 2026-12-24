@@ -378,6 +378,38 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .git-bind-row { display: flex; gap: 8px; align-items: center; }
 .git-bind-row input { flex: 1; }
 .settings-card h2 { margin: 0 0 8px; font-size: 16px; }
+.pet-name-row { display: flex; gap: 8px; align-items: center; }
+.pet-name-row input { flex: 1; }
+.pet-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  margin: 8px 0 16px;
+}
+.pet-slot {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pet-slot-preview {
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  align-self: center;
+  background:
+    linear-gradient(45deg, #eee 25%, transparent 25%),
+    linear-gradient(-45deg, #eee 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #eee 75%),
+    linear-gradient(-45deg, transparent 75%, #eee 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+.pet-slot-note { margin: 0; font-size: 12px; min-height: 2.4em; }
+.pet-slot button:disabled { opacity: 0.5; cursor: not-allowed; }
 .weekly-prompt-head {
   display: flex;
   align-items: center;

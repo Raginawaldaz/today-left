@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from app.logging_setup import get_logger
-from app.paths import data_dir, pet_state_path, static_dir
+from app.paths import data_dir, pet_state_path
 from app.pet_motion import (
     ACTION_DANCE,
     ACTION_EAT,
@@ -49,6 +49,13 @@ from app.pet_motion import (
     smoothstep,
     stroll_target_x,
     walk_puff,
+)
+from app.pet_profile import (
+    PetText,
+    builtin_sprite_path,
+    pet_text,
+    revision,
+    sprite_path,
 )
 
 WINDOWS_PLATFORM = "win32"
@@ -90,12 +97,6 @@ HTTRANSPARENT = -1
 DIB_RGB_COLORS = 0
 BI_RGB = 0
 LOGGED_OUT_BUBBLE = "请先登录"
-PETTED_LINES = (
-    "咩哈哈~ 摸头好舒服!",
-    "再挠挠下巴嘛~",
-    "被顺毛了，干劲 +100!",
-    "呼噜呼噜~ 最喜欢你!",
-)
 
 
 @dataclass
@@ -108,11 +109,6 @@ class _Particle:
     drift_x: float
     rise: float
     duration: float
-
-
-def sprite_dir() -> Path:
-    """返回桌宠图片目录。"""
-    return static_dir() / "pet"
 
 
 def bubble_text(snapshot: dict[str, Any]) -> str | None:
@@ -310,6 +306,9 @@ class WindowsPet:
         self._bitmap: Any = None
         self._bubble_bitmap: Any = None
         self._last_bubble: str | None = None
+        self._texts: PetText = pet_text()
+        self._profile_revision = revision()
+        self._profile_dirty = False
 
     @property
     def is_running(self) -> bool:
@@ -361,6 +360,9 @@ class WindowsPet:
             return
         winforms, drawing = _load_winforms()
         self._load_sprites(drawing)
+        self._texts = pet_text()
+        self._profile_revision = revision()
+        self._profile_dirty = False
         state = load_pet_state()
         self._hidden = bool(state["hidden"])
         self._stroll_enabled = bool(state["stroll_enabled"])
@@ -428,12 +430,13 @@ class WindowsPet:
                 _update_layered(pet, self._bitmap)
             self._sync_bubble()
             if was_hidden:
-                self._trigger_spin("咩~ 我回来啦!", duration=2.2, symbols=["✨", "❤️"])
+                self._trigger_spin(self._texts.back, duration=2.2, symbols=["✨", "❤️"])
         self._persist_state()
 
     def _refresh_winforms(self) -> None:
         if self._pet_form is None:
             return
+        self._maybe_reload_profile()
         snapshot = self._load_snapshot()
         done_today = int((snapshot.get("counts") or {}).get("done_today") or 0)
         if snapshot.get("logged_in") and done_today > self._last_done:
@@ -480,7 +483,7 @@ class WindowsPet:
         self._stroll_item = stroll_item
         menu.Items.Add(winforms.ToolStripSeparator())
         open_item = winforms.ToolStripMenuItem("打开主窗口")
-        hide_item = winforms.ToolStripMenuItem("隐藏小羊")
+        hide_item = winforms.ToolStripMenuItem(self._texts.hide_label)
         quit_item = winforms.ToolStripMenuItem("退出")
         open_item.Click += lambda _s, _e: self._on_open_main()
         hide_item.Click += lambda _s, _e: self._on_hide()
@@ -592,7 +595,7 @@ class WindowsPet:
             return
         self._perform_action(
             ACTION_HAPPY,
-            bubble="咩~ 懒羊羊来啦!",
+            bubble=self._texts.welcome,
             duration=2.0,
             jump=True,
             symbols=["✨"],
@@ -697,13 +700,57 @@ class WindowsPet:
                 get_logger().exception("pet_bitmap_dispose_failed")
 
     def _load_sprites(self, drawing: Any) -> None:
-        folder = sprite_dir()
         for name in (SPRITE_IDLE, SPRITE_HAPPY, SPRITE_URGENT, SPRITE_DRAFT):
-            path = folder / f"{name}.png"
-            if path.is_file():
-                self._sprites[name] = drawing.Bitmap(str(path))
-            else:
-                get_logger().error("pet_sprite_missing path=%s", path)
+            bitmap = self._load_one_sprite(drawing, name)
+            if bitmap is not None:
+                self._sprites[name] = bitmap
+
+    def _load_one_sprite(self, drawing: Any, name: str) -> Any | None:
+        path = sprite_path(name)
+        loaded = _bitmap_from_path(drawing, path)
+        if loaded is not None:
+            return loaded
+        builtin = builtin_sprite_path(name)
+        if builtin != path:
+            get_logger().error("pet_sprite_load_failed path=%s", path)
+            return _bitmap_from_path(drawing, builtin)
+        get_logger().error("pet_sprite_missing path=%s", path)
+        return None
+
+    def _maybe_reload_profile(self) -> None:
+        current = revision()
+        if current == self._profile_revision and not self._profile_dirty:
+            return
+        if self._menu_open:
+            self._profile_dirty = True
+            return
+        self._reload_profile()
+
+    def _reload_profile(self) -> None:
+        drawing = _load_winforms()[1]
+        previous_sprites = self._sprites
+        self._sprites = {}
+        self._load_sprites(drawing)
+        for bitmap in previous_sprites.values():
+            try:
+                bitmap.Dispose()
+            except Exception:
+                get_logger().exception("pet_sprite_dispose_failed")
+        self._texts = pet_text()
+        self._profile_revision = revision()
+        self._profile_dirty = False
+        form = self._pet_form
+        if form is None:
+            return
+        winforms, _drawing = _load_winforms()
+        previous_menu = form.ContextMenuStrip
+        form.ContextMenuStrip = self._build_menu(winforms)
+        if previous_menu is None:
+            return
+        try:
+            previous_menu.Dispose()
+        except Exception:
+            get_logger().exception("pet_menu_dispose_failed")
 
     def _persist_state(self) -> None:
         form = self._pet_form
@@ -773,7 +820,7 @@ class WindowsPet:
         self._stop_walk()
         self._perform_action(
             ACTION_PETTED,
-            bubble=random.choice(PETTED_LINES),
+            bubble=random.choice(self._texts.petted_lines),
             duration=2.6,
             jump=True,
             symbols=["❤️", "✨", "💕"],
@@ -798,14 +845,14 @@ class WindowsPet:
 
     def _trigger_spin(
         self,
-        bubble: str | None = "转圈圈~ 咩!",
+        bubble: str | None = None,
         duration: float = 1.5,
         symbols: list[str] | None = None,
     ) -> None:
         self._stop_walk()
         self._perform_action(
             ACTION_SPIN,
-            bubble=bubble,
+            bubble=self._texts.spin if bubble is None else bubble,
             duration=duration,
             jump=True,
             symbols=symbols or ["✨", "⭐", "🎵"],
@@ -830,7 +877,7 @@ class WindowsPet:
             return
         self._perform_action(
             ACTION_HAPPY,
-            bubble="咩?! 我没睡着!",
+            bubble=self._texts.wake,
             duration=1.8,
             jump=True,
             symbols=["✨"],
@@ -1347,6 +1394,25 @@ def _blend_function() -> Any:
     blend.SourceConstantAlpha = 255
     blend.AlphaFormat = AC_SRC_ALPHA
     return blend
+
+
+def _bitmap_from_path(drawing: Any, path: Path) -> Any | None:
+    """读取图片并复制一份位图，随即释放原图，避免锁住文件。"""
+    if not path.is_file():
+        return None
+    source: Any = None
+    try:
+        source = drawing.Bitmap(str(path))
+        return drawing.Bitmap(source)
+    except Exception:
+        get_logger().exception("pet_sprite_load_failed path=%s", path)
+        return None
+    finally:
+        if source is not None:
+            try:
+                source.Dispose()
+            except Exception:
+                get_logger().exception("pet_sprite_dispose_failed")
 
 
 def _load_winforms() -> tuple[Any, Any]:

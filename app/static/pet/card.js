@@ -7,6 +7,10 @@ const GROUPS = [
 ];
 
 const REFRESH_MS = 1500;
+const DEFAULT_AVATAR = "/static/pet/sheep_menubar.png";
+const DEFAULT_PET_NAME = "小羊";
+
+let profileRevision = -1;
 
 function api() {
   return window.pywebview && window.pywebview.api;
@@ -20,6 +24,21 @@ function setLoggedIn(loggedIn) {
   $("login-hint").hidden = loggedIn;
   $("quick-form").hidden = !loggedIn;
   if (!loggedIn) $("groups").replaceChildren();
+}
+
+function applyProfile(profile) {
+  if (!profile) return;
+  profileRevision = profile.revision;
+  if (!("name" in profile) && !("avatar" in profile)) return;
+  const name = profile.name || DEFAULT_PET_NAME;
+  $("login-hint").textContent = `请先在主窗口登录，${name}才能看到你的清单。`;
+  $("card-avatar").src = profile.avatar || DEFAULT_AVATAR;
+}
+
+async function refreshProfile() {
+  const client = api();
+  if (!client || typeof client.profile !== "function") return;
+  applyProfile(await client.profile(profileRevision));
 }
 
 function renderBoard(board) {
@@ -70,6 +89,7 @@ function taskRow(task) {
 async function refresh() {
   const client = api();
   if (!client) return;
+  await refreshProfile();
   const board = await client.snapshot();
   if (!board || !board.logged_in) {
     setLoggedIn(false);

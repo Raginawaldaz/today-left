@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { mountPetAppearance } from "./pet_settings.js";
 import { $, clear, el, showToast } from "./ui.js";
 
 export async function renderSettingsPage() {
@@ -10,16 +11,13 @@ export async function renderSettingsPage() {
   const prefs = await api.desktopPrefs().catch(() => ({ pet_enabled: true }));
   const petCard = el("section", { className: "settings-card" });
   petCard.append(el("h2", { text: "桌宠" }));
-  petCard.append(el("p", {
-    className: "muted",
-    text: "打开后，桌面右下角会显示小羊。关闭后小羊不会出现，托盘里也不再提供显示或隐藏。",
-  }));
   const petEnabled = el("input", { type: "checkbox" });
   petEnabled.checked = prefs.pet_enabled !== false;
   petCard.append(el("label", { className: "check-row" }, [
     petEnabled,
     el("span", { text: "打开桌宠" }),
   ]));
+  await mountPetAppearance(petCard);
   petEnabled.addEventListener("change", async () => {
     const wanted = petEnabled.checked;
     try {

@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from app.logging_setup import get_logger
+from app.pet_profile import pet_text
 
 TRAY_TOOLTIP = "today-left"
 MENU_OPEN_TEXT = "打开"
-MENU_HIDE_PET_TEXT = "隐藏小羊"
-MENU_SHOW_PET_TEXT = "显示小羊"
 MENU_QUIT_TEXT = "退出"
 WINDOWS_PLATFORM = "win32"
 
@@ -79,6 +78,7 @@ class TrayIcon:
             menu.Items.Add(pet_item)
             self._pet_item = pet_item
         menu.Items.Add(quit_item)
+        menu.Opening += lambda _s, _e: self._refresh_pet_menu()
         notify.ContextMenuStrip = menu
         notify.MouseClick += self._handle_mouse_click
         self._notify = notify
@@ -99,7 +99,8 @@ class TrayIcon:
 
     def _pet_menu_text(self) -> str:
         hidden = bool(self._pet_hidden()) if self._pet_hidden is not None else False
-        return MENU_SHOW_PET_TEXT if hidden else MENU_HIDE_PET_TEXT
+        labels = pet_text()
+        return labels.show_label if hidden else labels.hide_label
 
     def _stop_winforms(self) -> None:
         notify = self._notify

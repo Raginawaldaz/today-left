@@ -129,6 +129,27 @@ def test_display_bubble_prefers_reaction_and_hides_when_sleeping() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")
+def test_loaded_sprite_does_not_lock_source_file(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    from app.paths import static_dir
+    from app.pet_profile import save_image
+    from app.pet_window import _bitmap_from_path, _load_winforms
+    from tests.test_pet_profile import png_bytes
+
+    source = static_dir() / "pet" / "sheep_idle.png"
+    save_image("idle", source.read_bytes())
+    custom = tmp_path / "pet_custom" / "idle.png"
+    _drawing = _load_winforms()[1]
+    bitmap = _bitmap_from_path(_drawing, custom)
+    assert bitmap is not None
+    try:
+        custom.write_bytes(png_bytes())
+        assert custom.is_file()
+    finally:
+        bitmap.Dispose()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")
 @pytest.mark.parametrize(
     ("click_through", "width", "height"),
     [(True, 220, 36), (False, 100, 100)],

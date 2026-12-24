@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from app.pet_profile import card_profile
 from app.pet_service import PetAccessError, pet_public_snapshot, quick_add, set_done
 
 
@@ -24,6 +25,14 @@ class PetCardApi:
     def snapshot(self) -> dict[str, Any]:
         """返回今日快照；未登录时只有提示。"""
         return pet_public_snapshot()
+
+    def profile(self, known_revision: int = -1) -> dict[str, Any]:
+        """返回桌宠名字和头像；版本未变时只带回版本号。"""
+        try:
+            current = int(known_revision)
+        except (TypeError, ValueError):
+            current = -1
+        return card_profile(current)
 
     def set_done(self, task_id: int, done: bool) -> dict[str, Any]:
         """勾选完成或撤销完成。"""

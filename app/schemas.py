@@ -194,6 +194,26 @@ class DesktopPrefsUpdate(BaseModel):
     pet_enabled: bool
 
 
+PetImageState = Literal["idle", "happy", "urgent", "draft"]
+
+
+class PetProfileImagesOut(BaseModel):
+    idle: str | None = None
+    happy: str | None = None
+    urgent: str | None = None
+    draft: str | None = None
+
+
+class PetProfileOut(BaseModel):
+    name: str
+    customized: bool
+    images: PetProfileImagesOut
+
+
+class PetProfileNameUpdate(BaseModel):
+    name: str = ""
+
+
 class ExtractTask(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     detail: str = Field(default="", max_length=4000)

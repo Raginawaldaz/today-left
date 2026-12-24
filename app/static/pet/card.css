@@ -36,6 +36,7 @@ body {
 .sheep {
   width: 28px;
   height: 28px;
+  object-fit: contain;
 }
 
 .titles {

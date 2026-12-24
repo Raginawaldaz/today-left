@@ -46,3 +46,19 @@ def test_card_open_and_close_callbacks(client) -> None:
     assert api.close_card() == {"ok": True}
     assert calls["open"] == 1
     assert calls["close"] == 1
+
+
+def test_card_profile_skips_image_when_revision_matches(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    from app.pet_profile import revision, save_image, save_name
+    from tests.test_pet_profile import png_bytes
+
+    api, _calls = _api()
+    current = revision()
+    assert api.profile(current) == {"revision": current}
+    save_name("团子")
+    save_image("idle", png_bytes())
+    payload = api.profile(current)
+    assert payload["name"] == "团子"
+    assert str(payload["avatar"]).startswith("data:image/png;base64,")
+    assert api.profile(payload["revision"]) == {"revision": payload["revision"]}
