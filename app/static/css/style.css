@@ -26,12 +26,17 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   flex-direction: column;
   gap: var(--space-5);
 }
-.brand { display: flex; gap: var(--space-3); align-items: center; }
+.brand { display: flex; gap: var(--space-3); align-items: center; min-width: 0; }
+.brand > div { min-width: 0; }
 .brand-mark {
   width: 36px; height: 36px; border-radius: 12px;
   background: linear-gradient(160deg, var(--accent), #8a3418);
+  flex: none;
 }
-.brand strong { display: block; letter-spacing: 0.02em; }
+.brand strong {
+  display: block; letter-spacing: 0.02em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .brand small { color: var(--muted); }
 .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .account-box {
@@ -113,7 +118,7 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .progress-fill { height: 100%; width: 0; background: var(--ok); transition: width 0.25s ease; }
 
 .quick-add {
-  display: flex; gap: 8px;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -121,8 +126,15 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
   box-shadow: var(--shadow);
   margin-bottom: var(--space-5);
 }
-.quick-add input {
-  flex: 1; border: 0; background: transparent; outline: none; padding: 8px 10px;
+.quick-add input[type="text"] {
+  flex: 1 1 180px; min-width: 0; border: 0; background: transparent; outline: none; padding: 8px 10px;
+}
+.quick-add input[type="date"] {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  border-radius: 10px;
+  padding: 8px 10px;
 }
 
 .btn, .icon-btn {
@@ -224,6 +236,8 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
   padding: 10px 12px;
 }
 .field textarea { min-height: 96px; resize: vertical; }
+.task-dates { margin: 0 0 var(--space-4); color: var(--muted); font-size: 13px; }
+.task-dates p { margin: 0 0 4px; }
 .drawer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: var(--space-4); }
 
 .toast {

@@ -109,10 +109,10 @@ export async function loadToday(handlers) {
   return board;
 }
 
-export async function quickAdd(title) {
-  const today = new Date();
-  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  await api.createTask({ title, due_date: iso, priority: "medium" });
+export async function quickAdd(title, dueDate) {
+  const payload = { title, priority: "medium" };
+  if (dueDate) payload.due_date = dueDate;
+  await api.createTask(payload);
 }
 
 export async function toggleTask(task) {

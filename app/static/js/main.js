@@ -1,4 +1,4 @@
-import { $, showToast } from "./ui.js";
+import { $, localTodayIso, showToast } from "./ui.js";
 import { api } from "./api.js";
 import { bindAuth, hideAuthScreen, showAuthScreen } from "./auth.js";
 import { loadToday, quickAdd, removeTask, toggleTask } from "./today.js";
@@ -102,11 +102,16 @@ function clearWorkspace() {
   $("view-settings").replaceChildren();
 }
 
+function resetQuickDue() {
+  $("quick-due").value = localTodayIso();
+}
+
 async function enterApp(status) {
   state.loggedIn = true;
   state.view = "today";
   state.projectId = null;
   hideAuthScreen(status.username);
+  resetQuickDue();
   showView("today");
   if (!bound) {
     bind();
@@ -149,19 +154,24 @@ function bind() {
     event.preventDefault();
     const input = $("quick-title");
     const title = input.value.trim();
+    const dueDate = $("quick-due").value;
     if (!title) return;
     try {
       if (state.view === "project" && state.projectId) {
-        await api.createTask({ title, project_id: state.projectId, priority: "medium" });
+        const payload = { title, project_id: state.projectId, priority: "medium" };
+        if (dueDate) payload.due_date = dueDate;
+        await api.createTask(payload);
       } else {
-        await quickAdd(title);
+        await quickAdd(title, dueDate);
         if (state.view !== "today") {
           openToday();
           input.value = "";
+          resetQuickDue();
           return;
         }
       }
       input.value = "";
+      resetQuickDue();
       await refresh();
     } catch (error) {
       showToast(error.message || "添加失败");

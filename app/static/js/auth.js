@@ -35,6 +35,7 @@ export function hideAuthScreen(username) {
   $("auth-screen").classList.add("hidden");
   $("app").classList.remove("hidden");
   $("account-name").textContent = username || "";
+  $("brand-name").textContent = username || "today-left";
 }
 
 export function bindAuth(onSuccess) {

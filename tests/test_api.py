@@ -37,6 +37,8 @@ def test_project_and_task_crud(client):
     task = task_resp.json()
     assert task["project_name"] == "网站改版"
     assert task["status"] == "todo"
+    assert task["created_at"]
+    assert task["completed_at"] is None
 
     done = client.patch(f"/api/tasks/{task['id']}", json={"status": "done"})
     assert done.json()["status"] == "done"

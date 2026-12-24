@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { $, clear, el, showToast } from "./ui.js";
+import { $, clear, el, formatStampDate, showToast } from "./ui.js";
 import { renderTask } from "./today.js";
 import { closeDrawer, field, openDrawer } from "./drawer.js";
 
@@ -177,7 +177,8 @@ export async function openTaskEditor(task, handlers) {
   }
   priority.value = task ? task.priority : "medium";
   const due = el("input", { type: "date" });
-  due.value = task && task.due_date ? task.due_date : "";
+  if (task && task.due_date) due.value = task.due_date;
+  else if (!task) due.value = $("quick-due") ? $("quick-due").value : "";
 
   const actions = [
     el("button", { className: "btn btn-ghost", type: "button", text: "取消", onClick: closeDrawer }),
@@ -222,12 +223,22 @@ export async function openTaskEditor(task, handlers) {
     },
   }));
 
-  openDrawer(task ? "编辑任务" : "新建任务", [
+  const body = [
     field("标题", title),
     field("备注", detail),
     field("所属项目", projectSelect),
     field("优先级", priority),
     field("截止日期", due),
-  ], actions);
+  ];
+  if (task) {
+    const dates = el("div", { className: "task-dates" }, [
+      el("p", { text: `创建日 ${formatStampDate(task.created_at)}` }),
+    ]);
+    if (task.status === "done" && task.completed_at) {
+      dates.append(el("p", { text: `完成日 ${formatStampDate(task.completed_at)}` }));
+    }
+    body.push(dates);
+  }
+  openDrawer(task ? "编辑任务" : "新建任务", body, actions);
   title.focus();
 }

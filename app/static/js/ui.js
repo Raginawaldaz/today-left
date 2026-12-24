@@ -23,6 +23,16 @@ export function el(tag, props = {}, children = []) {
   return node;
 }
 
+export function localTodayIso() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+}
+
+export function formatStampDate(iso) {
+  if (!iso) return "";
+  return String(iso).slice(0, 10);
+}
+
 export function formatDateLabel(iso) {
   const date = new Date(`${iso}T00:00:00`);
   const week = ["日", "一", "二", "三", "四", "五", "六"][date.getDay()];
