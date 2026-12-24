@@ -21,6 +21,7 @@ const weeklyState = {
   savedPrompt: "",
   output: "",
   llmConfigured: false,
+  collapsedGroups: new Set(),
 };
 
 let weeklyAbort = null;
@@ -334,7 +335,20 @@ function renderGroup(group) {
     renderWeeklyPage();
   });
   const bindLabel = group.git && group.git.git_repo_path ? "已关联" : "关联仓库";
+  const collapsed = weeklyState.collapsedGroups.has(group.key);
+  const toggle = el("button", {
+    className: `weekly-group-toggle${collapsed ? "" : " is-open"}`,
+    type: "button",
+    "aria-expanded": collapsed ? "false" : "true",
+    "aria-label": `${collapsed ? "展开" : "收起"}${group.name}`,
+    onClick: () => {
+      if (weeklyState.collapsedGroups.has(group.key)) weeklyState.collapsedGroups.delete(group.key);
+      else weeklyState.collapsedGroups.add(group.key);
+      renderWeeklyPage();
+    },
+  });
   const headChildren = [
+    toggle,
     box,
     el("strong", { text: group.name }),
     el("span", { className: "count muted", text: `${group.tasks.length} 件` }),
@@ -358,14 +372,16 @@ function renderGroup(group) {
     }));
   }
   wrap.append(el("div", { className: "weekly-group-head" }, headChildren));
+  const body = el("div", { className: `weekly-group-body${collapsed ? " hidden" : ""}` });
   if (group.git && group.git.warning) {
-    wrap.append(el("p", { className: "weekly-git-warning muted", text: group.git.warning }));
+    body.append(el("p", { className: "weekly-git-warning muted", text: group.git.warning }));
   }
-  for (const task of group.tasks) wrap.append(renderWeeklyTask(task));
+  for (const task of group.tasks) body.append(renderWeeklyTask(task));
   if (group.git && (group.git.commits || []).length) {
-    wrap.append(el("div", { className: "weekly-git-label muted", text: "Git 提交" }));
-    for (const commit of group.git.commits) wrap.append(renderWeeklyCommit(group.projectId, commit));
+    body.append(el("div", { className: "weekly-git-label muted", text: "Git 提交" }));
+    for (const commit of group.git.commits) body.append(renderWeeklyCommit(group.projectId, commit));
   }
+  wrap.append(body);
   return wrap;
 }
 
@@ -686,4 +702,5 @@ export function resetWeeklyReportPage() {
   weeklyState.savedPrompt = "";
   weeklyState.output = "";
   weeklyState.llmConfigured = false;
+  weeklyState.collapsedGroups = new Set();
 }
