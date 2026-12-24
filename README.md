@@ -57,6 +57,7 @@ The account table is in `data/accounts.json`. Each account's encrypted data is i
 - The left side manages projects; deleting a project keeps its tasks as unassigned
 - The Settings page can store an LLM endpoint. You can still use the app manually without configuring one
 - When exporting a weekly report as `.txt`, the desktop window first asks you to choose a folder, then writes the file there
+- You can bind a project to a local Git folder. Weekly reports then read commit metadata for the selected dates, without copying the repository or reading source diffs
 
 Smart capture first shows a draft and writes to the list only after you confirm. You can paste text. If the model supports images, you can also paste a screenshot with Ctrl+V, or drag or choose a PNG / JPG / WebP image.
 

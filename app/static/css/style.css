@@ -347,6 +347,14 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .weekly-task-title { font-weight: 600; overflow-wrap: anywhere; }
 .weekly-task-meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .weekly-incomplete { display: flex; align-items: center; gap: 8px; margin-top: var(--space-4); }
+.weekly-bind-btn { padding: 4px 10px; font-size: 12px; }
+.weekly-git-warning, .weekly-git-label { margin: 4px 0 8px; font-size: 12px; }
+.weekly-git-files { margin-top: 6px; }
+.weekly-git-files summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.weekly-commit { background: var(--surface); }
+.git-bind-row { display: flex; gap: 8px; align-items: center; }
+.git-bind-row input { flex: 1; }
+.settings-card h2 { margin: 0 0 8px; font-size: 16px; }
 .weekly-prompt-head {
   display: flex;
   align-items: center;

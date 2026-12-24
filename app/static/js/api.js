@@ -48,7 +48,14 @@ export const api = {
   extract: (payload, signal) => request("/api/extract", { method: "POST", body: JSON.stringify(payload), signal }),
   extractForm: (form, signal) => request("/api/extract", { method: "POST", body: form, signal }),
   importDraft: (payload) => request("/api/import", { method: "POST", body: JSON.stringify(payload) }),
-  weeklyReportDates: () => request("/api/weekly-report/dates"),
+  weeklyReportDates: (params = {}) => {
+    const query = new URLSearchParams();
+    if (params.start) query.set("start", params.start);
+    if (params.end) query.set("end", params.end);
+    if (params.only_my_commits === false) query.set("only_my_commits", "false");
+    const suffix = query.toString() ? `?${query}` : "";
+    return request(`/api/weekly-report/dates${suffix}`);
+  },
   weeklyReportTasks: (payload) => request("/api/weekly-report/tasks", { method: "POST", body: JSON.stringify(payload) }),
   saveWeeklyReportPrompt: (payload) => request("/api/weekly-report/prompt", { method: "PUT", body: JSON.stringify(payload) }),
   generateWeeklyReport: (payload, signal) =>

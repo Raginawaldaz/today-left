@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { openGitRepoBinder } from "./projects.js";
 import { $, clear, el, localTodayIso, priorityLabel, showToast } from "./ui.js";
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -12,6 +13,9 @@ const weeklyState = {
   dateCounts: [],
   tasks: [],
   selectedIds: new Set(),
+  gitProjects: [],
+  selectedCommits: new Set(),
+  onlyMyCommits: true,
   includeIncomplete: false,
   prompt: "",
   savedPrompt: "",
@@ -21,6 +25,7 @@ const weeklyState = {
 
 let weeklyAbort = null;
 let weeklyGeneration = 0;
+let weeklyLoadAbort = null;
 
 function generateRequestStale(token, controller) {
   return controller.signal.aborted || token !== weeklyGeneration;
@@ -74,9 +79,10 @@ function datesInRange(start, end) {
   return items;
 }
 
-function capsuleLabel(iso, count) {
+function capsuleLabel(iso, count, gitCount) {
   const date = parseIso(iso);
-  return `${date.getMonth() + 1}/${date.getDate()} 周${WEEKDAYS[date.getDay()].slice(1)} · ${count}`;
+  const gitText = gitCount ? ` · 提交 ${gitCount}` : "";
+  return `${date.getMonth() + 1}/${date.getDate()} 周${WEEKDAYS[date.getDay()].slice(1)} · ${count}${gitText}`;
 }
 
 function exportFileName() {
@@ -85,16 +91,35 @@ function exportFileName() {
   return `weekly-report-${start}_${end}.txt`;
 }
 
-function groupedTasks(tasks) {
+function commitKey(projectId, hash) {
+  return `${projectId}:${hash}`;
+}
+
+function groupedItems() {
   const groups = [];
   const index = new Map();
-  for (const task of tasks) {
-    const name = task.project_name || "无项目";
-    if (!index.has(name)) {
-      index.set(name, groups.length);
-      groups.push({ name, tasks: [] });
+  const ensure = (projectId, name) => {
+    const key = projectId == null ? `none:${name}` : `id:${projectId}`;
+    if (!index.has(key)) {
+      index.set(key, groups.length);
+      groups.push({
+        key,
+        projectId,
+        name,
+        tasks: [],
+        git: null,
+      });
     }
-    groups[index.get(name)].tasks.push(task);
+    return groups[index.get(key)];
+  };
+  for (const task of weeklyState.tasks) {
+    const name = task.project_name || "无项目";
+    ensure(task.project_id, name).tasks.push(task);
+  }
+  for (const project of weeklyState.gitProjects) {
+    const group = ensure(project.project_id, project.project_name || "无项目");
+    group.git = project;
+    group.name = project.project_name || group.name;
   }
   return groups;
 }
@@ -103,8 +128,33 @@ function selectedTaskIds() {
   return weeklyState.tasks.filter((task) => weeklyState.selectedIds.has(task.id)).map((task) => task.id);
 }
 
+function selectedGitCommits() {
+  const grouped = [];
+  for (const project of weeklyState.gitProjects) {
+    const hashes = (project.commits || [])
+      .filter((commit) => weeklyState.selectedCommits.has(commitKey(project.project_id, commit.hash)))
+      .map((commit) => commit.hash);
+    if (hashes.length) grouped.push({ project_id: project.project_id, hashes });
+  }
+  return grouped;
+}
+
+function allCommitKeys() {
+  const keys = [];
+  for (const project of weeklyState.gitProjects) {
+    for (const commit of project.commits || []) {
+      keys.push(commitKey(project.project_id, commit.hash));
+    }
+  }
+  return keys;
+}
+
 async function loadDateIndex() {
-  const payload = await api.weeklyReportDates();
+  const payload = await api.weeklyReportDates({
+    start: weeklyState.rangeStart,
+    end: weeklyState.rangeEnd,
+    only_my_commits: weeklyState.onlyMyCommits,
+  });
   weeklyState.dateCounts = payload.dates || [];
   weeklyState.savedPrompt = payload.weekly_report_prompt || "";
   if (!weeklyState.prompt) weeklyState.prompt = weeklyState.savedPrompt;
@@ -127,18 +177,25 @@ function applyPreset(preset) {
 }
 
 async function reloadTasks(resetSelection = true) {
-  const previous = new Set(weeklyState.selectedIds);
+  const previousTasks = new Set(weeklyState.selectedIds);
+  const previousCommits = new Set(weeklyState.selectedCommits);
   const payload = await api.weeklyReportTasks({
     dates: weeklyState.selectedDates,
     include_incomplete: weeklyState.includeIncomplete,
+    only_my_commits: weeklyState.onlyMyCommits,
   });
   weeklyState.tasks = payload.tasks || [];
+  weeklyState.gitProjects = payload.git_projects || [];
   if (resetSelection) {
     weeklyState.selectedIds = new Set(weeklyState.tasks.map((task) => task.id));
+    weeklyState.selectedCommits = new Set(allCommitKeys());
     return;
   }
   weeklyState.selectedIds = new Set(
-    weeklyState.tasks.filter((task) => previous.has(task.id)).map((task) => task.id),
+    weeklyState.tasks.filter((task) => previousTasks.has(task.id)).map((task) => task.id),
+  );
+  weeklyState.selectedCommits = new Set(
+    allCommitKeys().filter((key) => previousCommits.has(key)),
   );
 }
 
@@ -197,14 +254,14 @@ function renderToolbar() {
   const rangeDays = new Set(datesInRange(weeklyState.rangeStart, weeklyState.rangeEnd));
   const visible = weeklyState.dateCounts.filter((item) => rangeDays.has(item.date));
   if (!visible.length) {
-    capsules.append(el("p", { className: "muted", text: "这个范围内还没有完成记录。" }));
+    capsules.append(el("p", { className: "muted", text: "这个范围内还没有完成记录或 Git 提交。" }));
   }
   for (const item of visible) {
     const on = weeklyState.selectedDates.includes(item.date);
     capsules.append(el("button", {
       className: `date-chip${on ? " is-on" : ""}`,
       type: "button",
-      text: capsuleLabel(item.date, item.count),
+      text: capsuleLabel(item.date, item.count, item.git_count || 0),
       onClick: async () => {
         if (weeklyState.selectedDates.includes(item.date)) {
           weeklyState.selectedDates = weeklyState.selectedDates.filter((day) => day !== item.date);
@@ -222,13 +279,25 @@ function renderToolbar() {
 function renderTaskPanel() {
   const card = el("section", { className: "weekly-card" });
   card.append(el("h2", { text: "待总结事项" }));
-  if (!weeklyState.tasks.length) {
+  const onlyMine = el("input", { type: "checkbox" });
+  onlyMine.checked = weeklyState.onlyMyCommits;
+  onlyMine.addEventListener("change", async () => {
+    weeklyState.onlyMyCommits = onlyMine.checked;
+    await refreshTasksAndRender();
+  });
+  card.append(el("label", { className: "weekly-incomplete" }, [
+    onlyMine,
+    el("span", { text: "仅看我的提交" }),
+  ]));
+  const groups = groupedItems();
+  const hasContent = groups.some((group) => group.tasks.length || (group.git && ((group.git.commits || []).length || group.git.warning)));
+  if (!hasContent) {
     card.append(el("div", { className: "empty" }, [
       el("strong", { text: "没有可总结的完成事项" }),
-      el("p", { text: "换一个日期范围，或先在今日页勾选完成。" }),
+      el("p", { text: "换一个日期范围，或先在今日页勾选完成。若项目已关联仓库，对应日期的提交也会出现在这里。" }),
     ]));
   } else {
-    for (const group of groupedTasks(weeklyState.tasks)) {
+    for (const group of groups) {
       card.append(renderGroup(group));
     }
   }
@@ -247,7 +316,10 @@ function renderTaskPanel() {
 
 function renderGroup(group) {
   const wrap = el("div", { className: "weekly-group" });
-  const allOn = group.tasks.every((task) => weeklyState.selectedIds.has(task.id));
+  const commitKeys = ((group.git && group.git.commits) || []).map((commit) => commitKey(group.projectId, commit.hash));
+  const allTasksOn = group.tasks.every((task) => weeklyState.selectedIds.has(task.id));
+  const allCommitsOn = commitKeys.every((key) => weeklyState.selectedCommits.has(key));
+  const allOn = (group.tasks.length || commitKeys.length) ? allTasksOn && allCommitsOn : false;
   const box = el("input", { type: "checkbox" });
   box.checked = allOn;
   box.addEventListener("change", () => {
@@ -255,14 +327,45 @@ function renderGroup(group) {
       if (box.checked) weeklyState.selectedIds.add(task.id);
       else weeklyState.selectedIds.delete(task.id);
     }
+    for (const key of commitKeys) {
+      if (box.checked) weeklyState.selectedCommits.add(key);
+      else weeklyState.selectedCommits.delete(key);
+    }
     renderWeeklyPage();
   });
-  wrap.append(el("div", { className: "weekly-group-head" }, [
+  const bindLabel = group.git && group.git.git_repo_path ? "已关联" : "关联仓库";
+  const headChildren = [
     box,
     el("strong", { text: group.name }),
     el("span", { className: "count muted", text: `${group.tasks.length} 件` }),
-  ]));
+  ];
+  if (group.projectId) {
+    headChildren.push(el("button", {
+      className: "btn btn-ghost weekly-bind-btn",
+      type: "button",
+      text: bindLabel,
+      onClick: async () => {
+        const projects = await api.projects(true);
+        const project = projects.find((item) => item.id === group.projectId);
+        if (!project) {
+          showToast("项目不存在");
+          return;
+        }
+        openGitRepoBinder(project, async () => {
+          await refreshTasksAndRender();
+        });
+      },
+    }));
+  }
+  wrap.append(el("div", { className: "weekly-group-head" }, headChildren));
+  if (group.git && group.git.warning) {
+    wrap.append(el("p", { className: "weekly-git-warning muted", text: group.git.warning }));
+  }
   for (const task of group.tasks) wrap.append(renderWeeklyTask(task));
+  if (group.git && (group.git.commits || []).length) {
+    wrap.append(el("div", { className: "weekly-git-label muted", text: "Git 提交" }));
+    for (const commit of group.git.commits) wrap.append(renderWeeklyCommit(group.projectId, commit));
+  }
   return wrap;
 }
 
@@ -282,6 +385,30 @@ function renderWeeklyTask(task) {
   ];
   if (task.detail) body.push(el("div", { className: "weekly-task-meta", text: task.detail }));
   return el("label", { className: "weekly-task" }, [box, el("div", {}, body)]);
+}
+
+function renderWeeklyCommit(projectId, commit) {
+  const key = commitKey(projectId, commit.hash);
+  const box = el("input", { type: "checkbox" });
+  box.checked = weeklyState.selectedCommits.has(key);
+  box.addEventListener("change", () => {
+    if (box.checked) weeklyState.selectedCommits.add(key);
+    else weeklyState.selectedCommits.delete(key);
+    renderWeeklyPage();
+  });
+  const body = [
+    el("div", { className: "weekly-task-title", text: commit.subject || "（无提交说明）" }),
+    el("div", { className: "weekly-task-meta", text: `${commit.date || ""} · ${commit.short_hash || ""}`.trim() }),
+  ];
+  if (commit.body) body.push(el("div", { className: "weekly-task-meta", text: commit.body }));
+  if (commit.files_summary) {
+    const details = el("details", { className: "weekly-git-files" }, [
+      el("summary", { text: "改动文件" }),
+      el("div", { className: "weekly-task-meta", text: commit.files_summary }),
+    ]);
+    body.push(details);
+  }
+  return el("label", { className: "weekly-task weekly-commit" }, [box, el("div", {}, body)]);
 }
 
 function renderOutputPanel() {
@@ -466,8 +593,9 @@ async function copyPlainText(text, source) {
 
 async function generate(mode) {
   const ids = selectedTaskIds();
-  if (!ids.length) {
-    showToast("请先勾选要总结的事项");
+  const gitCommits = selectedGitCommits();
+  if (!ids.length && !gitCommits.length) {
+    showToast("请先勾选要总结的事项或 Git 提交");
     return;
   }
   if (mode === "ai" && !weeklyState.llmConfigured) {
@@ -482,6 +610,9 @@ async function generate(mode) {
   const payload = {
     task_ids: ids,
     include_incomplete: weeklyState.includeIncomplete,
+    git_commits: gitCommits,
+    dates: weeklyState.selectedDates,
+    only_my_commits: weeklyState.onlyMyCommits,
     mode,
   };
   if (mode !== "plain") payload.prompt = weeklyState.prompt.trim();
@@ -501,6 +632,12 @@ async function generate(mode) {
 
 async function refreshTasksAndRender(resetSelection = true) {
   try {
+    await loadDateIndex();
+    const inRange = weeklyState.dateCounts
+      .map((item) => item.date)
+      .filter((day) => day >= weeklyState.rangeStart && day <= weeklyState.rangeEnd);
+    weeklyState.selectedDates = weeklyState.selectedDates.filter((day) => inRange.includes(day));
+    if (!weeklyState.selectedDates.length) weeklyState.selectedDates = inRange;
     await reloadTasks(resetSelection);
     renderWeeklyPage();
   } catch (error) {
@@ -509,16 +646,18 @@ async function refreshTasksAndRender(resetSelection = true) {
 }
 
 export async function renderWeeklyReportPage() {
-  await loadDateIndex();
   if (!weeklyState.rangeStart) applyPreset("this-week");
-  else {
-    const inRange = weeklyState.dateCounts
-      .map((item) => item.date)
-      .filter((day) => day >= weeklyState.rangeStart && day <= weeklyState.rangeEnd);
-    weeklyState.selectedDates = weeklyState.selectedDates.filter((day) => inRange.includes(day));
-    if (!weeklyState.selectedDates.length) weeklyState.selectedDates = inRange;
-  }
+  await loadDateIndex();
+  const inRange = weeklyState.dateCounts
+    .map((item) => item.date)
+    .filter((day) => day >= weeklyState.rangeStart && day <= weeklyState.rangeEnd);
+  weeklyState.selectedDates = weeklyState.selectedDates.filter((day) => inRange.includes(day));
+  if (!weeklyState.selectedDates.length) weeklyState.selectedDates = inRange;
   await reloadTasks();
+  renderWeeklyReportPageSafe();
+}
+
+function renderWeeklyReportPageSafe() {
   renderWeeklyPage();
 }
 
@@ -526,6 +665,10 @@ export function resetWeeklyReportPage() {
   if (weeklyAbort) {
     weeklyAbort.abort();
     weeklyAbort = null;
+  }
+  if (weeklyLoadAbort) {
+    weeklyLoadAbort.abort();
+    weeklyLoadAbort = null;
   }
   weeklyGeneration += 1;
   weeklyState.preset = "this-week";
@@ -535,6 +678,9 @@ export function resetWeeklyReportPage() {
   weeklyState.dateCounts = [];
   weeklyState.tasks = [];
   weeklyState.selectedIds = new Set();
+  weeklyState.gitProjects = [];
+  weeklyState.selectedCommits = new Set();
+  weeklyState.onlyMyCommits = true;
   weeklyState.includeIncomplete = false;
   weeklyState.prompt = "";
   weeklyState.savedPrompt = "";

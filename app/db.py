@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS projects (
     name TEXT NOT NULL,
     summary TEXT NOT NULL DEFAULT '',
     archived INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    git_repo_path TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,7 +46,9 @@ CREATE TABLE IF NOT EXISTS account_settings (
     llm_api_key TEXT NOT NULL DEFAULT '',
     llm_model TEXT NOT NULL DEFAULT '',
     llm_supports_vision INTEGER NOT NULL DEFAULT 0,
-    weekly_report_prompt TEXT NOT NULL DEFAULT ''
+    weekly_report_prompt TEXT NOT NULL DEFAULT '',
+    git_author_names TEXT NOT NULL DEFAULT '',
+    git_author_emails TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS llm_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -75,22 +78,33 @@ def _new_memory_conn() -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
+    _ensure_project_columns(conn)
     _ensure_account_settings_columns(conn)
     _migrate_completed_dates(conn)
     conn.execute(
         """
         INSERT OR IGNORE INTO account_settings (
             id, username, llm_base_url, llm_api_key, llm_model, llm_supports_vision,
-            weekly_report_prompt
-        ) VALUES (1, '', '', '', '', 0, '')
+            weekly_report_prompt, git_author_names, git_author_emails
+        ) VALUES (1, '', '', '', '', 0, '', '', '')
         """
     )
 
 
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _ensure_project_columns(conn: sqlite3.Connection) -> None:
+    columns = _table_columns(conn, "projects")
+    if "git_repo_path" not in columns:
+        conn.execute(
+            "ALTER TABLE projects ADD COLUMN git_repo_path TEXT NOT NULL DEFAULT ''"
+        )
+
+
 def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
-    columns = {
-        str(row[1]) for row in conn.execute("PRAGMA table_info(account_settings)")
-    }
+    columns = _table_columns(conn, "account_settings")
     if "username" not in columns:
         conn.execute(
             "ALTER TABLE account_settings ADD COLUMN username TEXT NOT NULL DEFAULT ''"
@@ -99,6 +113,16 @@ def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE account_settings "
             "ADD COLUMN weekly_report_prompt TEXT NOT NULL DEFAULT ''"
+        )
+    if "git_author_names" not in columns:
+        conn.execute(
+            "ALTER TABLE account_settings "
+            "ADD COLUMN git_author_names TEXT NOT NULL DEFAULT ''"
+        )
+    if "git_author_emails" not in columns:
+        conn.execute(
+            "ALTER TABLE account_settings "
+            "ADD COLUMN git_author_emails TEXT NOT NULL DEFAULT ''"
         )
 
 
@@ -195,6 +219,9 @@ def init_db() -> None:
 
 
 def _project_from_row(row: sqlite3.Row, open_count: int = 0) -> dict[str, Any]:
+    git_repo_path = ""
+    if "git_repo_path" in row.keys():
+        git_repo_path = str(row["git_repo_path"] or "")
     return {
         "id": row["id"],
         "name": row["name"],
@@ -202,6 +229,7 @@ def _project_from_row(row: sqlite3.Row, open_count: int = 0) -> dict[str, Any]:
         "archived": bool(row["archived"]),
         "created_at": row["created_at"],
         "open_count": open_count,
+        "git_repo_path": git_repo_path,
     }
 
 
@@ -255,12 +283,15 @@ def get_project(project_id: int) -> dict[str, Any] | None:
     return _project_from_row(row, int(open_count))
 
 
-def create_project(name: str, summary: str) -> dict[str, Any]:
+def create_project(name: str, summary: str, git_repo_path: str = "") -> dict[str, Any]:
     created = now_iso()
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO projects (name, summary, archived, created_at) VALUES (?, ?, 0, ?)",
-            (name, summary, created),
+            """
+            INSERT INTO projects (name, summary, archived, created_at, git_repo_path)
+            VALUES (?, ?, 0, ?, ?)
+            """,
+            (name, summary, created, git_repo_path or ""),
         )
         project_id = int(cur.lastrowid)
     project = get_project(project_id)
@@ -275,10 +306,17 @@ def update_project(project_id: int, fields: dict[str, Any]) -> dict[str, Any] | 
     name = fields.get("name", current["name"])
     summary = fields.get("summary", current["summary"])
     archived = current["archived"] if fields.get("archived") is None else bool(fields["archived"])
+    git_repo_path = current.get("git_repo_path") or ""
+    if "git_repo_path" in fields and fields["git_repo_path"] is not None:
+        git_repo_path = str(fields["git_repo_path"] or "")
     with connect() as conn:
         conn.execute(
-            "UPDATE projects SET name = ?, summary = ?, archived = ? WHERE id = ?",
-            (name, summary, int(archived), project_id),
+            """
+            UPDATE projects
+            SET name = ?, summary = ?, archived = ?, git_repo_path = ?
+            WHERE id = ?
+            """,
+            (name, summary, int(archived), git_repo_path, project_id),
         )
     return get_project(project_id)
 
@@ -509,7 +547,10 @@ def import_draft(projects: list[dict[str, Any]]) -> dict[str, Any]:
                         conn.execute("UPDATE projects SET summary = ? WHERE id = ?", (summary, project_id))
                 else:
                     cur = conn.execute(
-                        "INSERT INTO projects (name, summary, archived, created_at) VALUES (?, ?, 0, ?)",
+                        """
+                        INSERT INTO projects (name, summary, archived, created_at, git_repo_path)
+                        VALUES (?, ?, 0, ?, '')
+                        """,
                         (name, summary, now_iso()),
                     )
                     project_id = int(cur.lastrowid)
@@ -637,6 +678,55 @@ def get_tasks_by_ids(task_ids: list[int]) -> list[dict[str, Any]]:
         rows = conn.execute(sql, unique_ids).fetchall()
     found = {int(row["id"]): _weekly_task_from_row(row) for row in rows}
     return [found[task_id] for task_id in unique_ids if task_id in found]
+
+
+def list_git_bound_projects() -> list[dict[str, Any]]:
+    """返回已绑定本地 Git 路径的项目，含已归档项目。"""
+    sql = """
+    SELECT projects.*,
+           COALESCE(SUM(CASE WHEN tasks.status = 'todo' THEN 1 ELSE 0 END), 0) AS open_count
+    FROM projects
+    LEFT JOIN tasks ON tasks.project_id = projects.id
+    WHERE projects.git_repo_path IS NOT NULL AND projects.git_repo_path != ''
+    GROUP BY projects.id
+    ORDER BY projects.created_at DESC, projects.id DESC
+    """
+    with connect() as conn:
+        rows = conn.execute(sql).fetchall()
+    return [_project_from_row(row, int(row["open_count"])) for row in rows]
+
+
+def load_git_author_settings() -> dict[str, str]:
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT git_author_names, git_author_emails
+            FROM account_settings WHERE id = 1
+            """
+        ).fetchone()
+    if row is None:
+        return {"git_author_names": "", "git_author_emails": ""}
+    return {
+        "git_author_names": str(row["git_author_names"] or ""),
+        "git_author_emails": str(row["git_author_emails"] or ""),
+    }
+
+
+def save_git_author_settings(names: str, emails: str) -> dict[str, str]:
+    payload = {
+        "git_author_names": str(names or ""),
+        "git_author_emails": str(emails or ""),
+    }
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE account_settings
+            SET git_author_names = ?, git_author_emails = ?
+            WHERE id = 1
+            """,
+            (payload["git_author_names"], payload["git_author_emails"]),
+        )
+    return payload
 
 
 def load_weekly_report_prompt() -> str:

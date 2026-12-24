@@ -1,10 +1,10 @@
-"""读写当前登录账户的 LLM 配置。API Key 只存在加密保险库中，不回传给前端。"""
+"""读写当前登录账户的 LLM 配置与 Git 作者信息。API Key 只存在加密保险库中，不回传给前端。"""
 
 from __future__ import annotations
 
 from typing import Any
 
-from app.db import connect
+from app.db import connect, load_git_author_settings, save_git_author_settings
 
 DEFAULTS = {
     "llm_base_url": "",
@@ -12,6 +12,8 @@ DEFAULTS = {
     "llm_model": "",
     "llm_supports_vision": False,
 }
+
+GIT_AUTHOR_MAX = 2000
 
 
 def _normalize(data: dict[str, Any]) -> dict[str, Any]:
@@ -63,8 +65,28 @@ def save_settings(data: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _clip_author_text(value: str) -> str:
+    return str(value or "")[:GIT_AUTHOR_MAX]
+
+
+def load_git_authors() -> dict[str, str]:
+    data = load_git_author_settings()
+    return {
+        "git_author_names": _clip_author_text(data["git_author_names"]),
+        "git_author_emails": _clip_author_text(data["git_author_emails"]),
+    }
+
+
+def save_git_authors(names: str, emails: str) -> dict[str, str]:
+    return save_git_author_settings(
+        _clip_author_text(names).strip(),
+        _clip_author_text(emails).strip(),
+    )
+
+
 def public_settings() -> dict[str, Any]:
     data = load_settings()
+    authors = load_git_authors()
     configured = bool(data["llm_base_url"] and data["llm_api_key"] and data["llm_model"])
     return {
         "llm_base_url": data["llm_base_url"],
@@ -72,6 +94,8 @@ def public_settings() -> dict[str, Any]:
         "llm_supports_vision": data["llm_supports_vision"],
         "llm_key_set": bool(data["llm_api_key"]),
         "llm_configured": configured,
+        "git_author_names": authors["git_author_names"],
+        "git_author_emails": authors["git_author_emails"],
     }
 
 

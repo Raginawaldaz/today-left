@@ -6,8 +6,19 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app import db
 from app.schemas import ProjectCreate, ProjectOut, ProjectUpdate
+from app.services.git_reader import validate_git_repo
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
+
+
+def _bind_git_repo_path(path: str) -> str:
+    text = str(path or "").strip()
+    if not text:
+        return ""
+    checked = validate_git_repo(text)
+    if not checked["ok"]:
+        raise HTTPException(status_code=400, detail=checked["message"] or "仓库路径无效")
+    return str(checked["root"] or checked["path"])
 
 
 @router.get("", response_model=list[ProjectOut])
@@ -17,7 +28,8 @@ def list_projects(include_archived: bool = Query(default=False)) -> list[dict]:
 
 @router.post("", response_model=ProjectOut, status_code=201)
 def create_project(payload: ProjectCreate) -> dict:
-    return db.create_project(payload.name, payload.summary)
+    git_repo_path = _bind_git_repo_path(payload.git_repo_path)
+    return db.create_project(payload.name, payload.summary, git_repo_path)
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
@@ -31,6 +43,8 @@ def get_project(project_id: int) -> dict:
 @router.patch("/{project_id}", response_model=ProjectOut)
 def update_project(project_id: int, payload: ProjectUpdate) -> dict:
     fields = payload.model_dump(exclude_unset=True)
+    if "git_repo_path" in fields:
+        fields["git_repo_path"] = _bind_git_repo_path(str(fields.get("git_repo_path") or ""))
     project = db.update_project(project_id, fields)
     if project is None:
         raise HTTPException(status_code=404, detail="项目不存在")

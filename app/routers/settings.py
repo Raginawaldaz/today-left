@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from app.schemas import SettingsOut, SettingsUpdate
-from app.settings import load_settings, public_settings, save_settings
+from app.settings import load_git_authors, load_settings, public_settings, save_git_authors, save_settings
 
 router = APIRouter(tags=["settings"])
 
@@ -40,6 +40,16 @@ def put_settings(payload: SettingsUpdate) -> dict:
             "llm_supports_vision": payload.llm_supports_vision,
         }
     )
+    if payload.git_author_names is not None or payload.git_author_emails is not None:
+        current_authors = load_git_authors()
+        save_git_authors(
+            payload.git_author_names
+            if payload.git_author_names is not None
+            else current_authors["git_author_names"],
+            payload.git_author_emails
+            if payload.git_author_emails is not None
+            else current_authors["git_author_emails"],
+        )
     return public_settings()
 
 

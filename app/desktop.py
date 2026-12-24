@@ -81,7 +81,7 @@ def write_weekly_report_file(directory: str | Path, filename: str, text: str) ->
     return target
 
 
-def _choose_export_directory() -> str | None:
+def _choose_directory() -> str | None:
     """弹出系统目录选择框；取消时返回 None。"""
     if not webview.windows:
         raise RuntimeError("桌面窗口未就绪")
@@ -89,6 +89,11 @@ def _choose_export_directory() -> str | None:
     if not selected:
         return None
     return str(selected[0])
+
+
+def _choose_export_directory() -> str | None:
+    """兼容旧调用：选择周报导出目录。"""
+    return _choose_directory()
 
 
 class DesktopApi:
@@ -119,6 +124,21 @@ class DesktopApi:
             get_logger().exception("weekly_export_write_failed")
             return {"ok": False}
         return {"ok": True, "path": str(path)}
+
+    def choose_git_repo_directory(self) -> dict[str, bool | str]:
+        """选择要关联的本地文件夹。
+
+        Returns:
+            成功时带路径；取消时 cancelled 为 True；失败时仅 ok 为 False。
+        """
+        try:
+            selected = _choose_directory()
+        except Exception:
+            get_logger().error("git_repo_dialog_failed")
+            return {"ok": False}
+        if selected is None:
+            return {"ok": False, "cancelled": True}
+        return {"ok": True, "path": selected}
 
 
 def run_desktop(port: int = 0, debug: bool = False) -> None:
