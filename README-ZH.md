@@ -99,6 +99,10 @@ API Key 按当前登录账户加密保存在本机，不会显示在页面上。
 .\venv\Scripts\python.exe -m pytest -q
 ```
 
+## macOS 桌面宠物与跨 Agent Skill（可选扩展）
+
+如果你在 macOS 上使用，或希望结合 AI Agent（Antigravity / Codex / Claude Code / Cursor）自动录入待办与定时提醒，可查看 [`macos-pet/`](macos-pet/README-ZH.md) 中的独立扩展模块（不影响原版 Windows 加密桌面端）。
+
 ## 许可
 
 本项目使用 [MIT License](LICENSE)，版权归 Reynolds 所有。
