@@ -15,6 +15,7 @@ from app.schemas import Priority, TaskStatus
 from app.session import Session, SessionError, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+LLM_LOG_KEEP = 50
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -37,14 +38,20 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE TABLE IF NOT EXISTS account_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
+    username TEXT NOT NULL DEFAULT '',
     llm_base_url TEXT NOT NULL DEFAULT '',
     llm_api_key TEXT NOT NULL DEFAULT '',
     llm_model TEXT NOT NULL DEFAULT '',
     llm_supports_vision INTEGER NOT NULL DEFAULT 0
 );
-INSERT OR IGNORE INTO account_settings (
-    id, llm_base_url, llm_api_key, llm_model, llm_supports_vision
-) VALUES (1, '', '', '', 0);
+CREATE TABLE IF NOT EXISTS llm_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    base_url TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '',
+    error_summary TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -65,6 +72,24 @@ def _new_memory_conn() -> sqlite3.Connection:
 
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
+    _ensure_account_settings_columns(conn)
+    conn.execute(
+        """
+        INSERT OR IGNORE INTO account_settings (
+            id, username, llm_base_url, llm_api_key, llm_model, llm_supports_vision
+        ) VALUES (1, '', '', '', '', 0)
+        """
+    )
+
+
+def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
+    columns = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(account_settings)")
+    }
+    if "username" not in columns:
+        conn.execute(
+            "ALTER TABLE account_settings ADD COLUMN username TEXT NOT NULL DEFAULT ''"
+        )
 
 
 def open_account_db(account_id: str, dek: bytes, *, create: bool) -> sqlite3.Connection:
@@ -80,7 +105,7 @@ def open_account_db(account_id: str, dek: bytes, *, create: bool) -> sqlite3.Con
         conn.close()
         raise SessionError("无法打开该账户的数据") from exc
     try:
-        snapshot = decrypt_bytes(dek, vault)
+        snapshot = decrypt_bytes(dek, vault, account_id)
         conn.deserialize(snapshot)
     except (CryptoError, sqlite3.Error) as exc:
         conn.close()
@@ -107,7 +132,7 @@ def _replace_with_retry(tmp: Path, path: Path) -> None:
 
 def persist_session(session: Session) -> None:
     snapshot = session.conn.serialize()
-    encrypted = encrypt_bytes(bytes(session.dek), snapshot)
+    encrypted = encrypt_bytes(bytes(session.dek), snapshot, session.account_id)
     path = vault_path(session.account_id)
     tmp = path.with_suffix(".bin.tmp")
     tmp.write_bytes(encrypted)
@@ -474,3 +499,68 @@ def import_draft(projects: list[dict[str, Any]]) -> dict[str, Any]:
                 )
                 created_tasks += 1
     return {"created_projects": created_projects, "created_tasks": created_tasks}
+
+
+def save_account_username(username: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE account_settings SET username = ? WHERE id = 1",
+            (username,),
+        )
+
+
+def load_account_username() -> str:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT username FROM account_settings WHERE id = 1"
+        ).fetchone()
+    if row is None:
+        return ""
+    return str(row["username"] or "")
+
+
+def append_llm_log(
+    base_url: str,
+    model: str,
+    status: str,
+    error_summary: str = "",
+) -> None:
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO llm_logs (created_at, base_url, model, status, error_summary)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (now_iso(), base_url, model, status, error_summary),
+        )
+        conn.execute(
+            """
+            DELETE FROM llm_logs
+            WHERE id NOT IN (
+                SELECT id FROM llm_logs ORDER BY id DESC LIMIT ?
+            )
+            """,
+            (LLM_LOG_KEEP,),
+        )
+
+
+def list_llm_logs() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, created_at, base_url, model, status, error_summary
+            FROM llm_logs
+            ORDER BY id DESC
+            """
+        ).fetchall()
+    return [
+        {
+            "id": int(row["id"]),
+            "created_at": row["created_at"],
+            "base_url": row["base_url"],
+            "model": row["model"],
+            "status": row["status"],
+            "error_summary": row["error_summary"],
+        }
+        for row in rows
+    ]

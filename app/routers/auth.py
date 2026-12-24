@@ -5,7 +5,13 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Response
 
 from app import db
-from app.accounts import AccountError, authenticate, has_accounts, register_account
+from app.accounts import (
+    AccountError,
+    authenticate,
+    has_accounts,
+    normalize_username,
+    register_account,
+)
 from app.schemas import AuthStatusOut, LoginRequest, RegisterRequest
 from app.session import (
     SESSION_COOKIE,
@@ -39,12 +45,11 @@ def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 
-def _begin_session(account: dict, dek: bytes, *, create: bool) -> None:
+def _begin_session(account: dict, dek: bytes, username: str, *, create: bool) -> None:
     conn = db.open_account_db(str(account["id"]), dek, create=create)
-    session = start_session(str(account["id"]), str(account["username"]), dek, conn)
-    if not create:
-        return
+    session = start_session(str(account["id"]), username, dek, conn)
     try:
+        db.save_account_username(username)
         with session.lock:
             db.persist_session(session)
     except OSError:
@@ -63,7 +68,7 @@ def register(payload: RegisterRequest, response: Response) -> dict:
         raise HTTPException(status_code=422, detail="两次输入的密码不一致")
     try:
         account, dek = register_account(payload.username, payload.password)
-        _begin_session(account, dek, create=True)
+        _begin_session(account, dek, normalize_username(payload.username), create=True)
     except AccountError as exc:
         status = 409 if str(exc) == "用户名已存在" else 400
         raise HTTPException(status_code=status, detail=str(exc)) from exc
@@ -79,7 +84,7 @@ def register(payload: RegisterRequest, response: Response) -> dict:
 def login(payload: LoginRequest, response: Response) -> dict:
     try:
         account, dek = authenticate(payload.username, payload.password)
-        _begin_session(account, dek, create=False)
+        _begin_session(account, dek, normalize_username(payload.username), create=False)
     except AccountError as exc:
         detail = str(exc)
         status = 400 if detail == "无法打开该账户的数据" else 401

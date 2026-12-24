@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import mimetypes
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
 from app.accounts import init_store
+from app.logging_setup import get_logger, setup_logging
 from app.paths import static_dir
 from app.routers import auth, extract, projects, settings, tasks
 from app.session import SESSION_COOKIE, SessionError, logout_session, token_matches
@@ -43,6 +46,7 @@ class LocalGuardMiddleware(BaseHTTPMiddleware):
 
 
 def create_app() -> FastAPI:
+    setup_logging()
     logout_session()
     init_store()
     app = FastAPI(title="today-left", docs_url=None, redoc_url=None)
@@ -51,6 +55,15 @@ def create_app() -> FastAPI:
     @app.exception_handler(SessionError)
     async def handle_session_error(_request: Request, exc: SessionError) -> JSONResponse:
         return JSONResponse({"detail": str(exc) or "请先登录"}, status_code=401)
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, HTTPException):
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        if isinstance(exc, RequestValidationError):
+            return await request_validation_exception_handler(request, exc)
+        get_logger().error("unhandled_error type=%s", type(exc).__name__, exc_info=True)
+        return JSONResponse({"detail": "服务器内部错误"}, status_code=500)
 
     app.include_router(auth.router)
     app.include_router(projects.router)

@@ -8,9 +8,12 @@ from datetime import date
 from typing import Any
 
 import httpx2
-from openai import OpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
+from app.db import append_llm_log
+from app.logging_setup import log_llm_failure
 from app.schemas import ExtractDraft
+from app.session import SessionError
 from app.settings import load_settings
 
 SYSTEM_PROMPT = """你是工作清单助手。根据用户输入，整理出项目和待办。
@@ -68,14 +71,51 @@ def _build_user_prompt(text: str, today: date, project_names: list[str]) -> str:
     )
 
 
+def _safe_record_llm_log(
+    settings: dict[str, Any],
+    status: str,
+    error_summary: str = "",
+) -> None:
+    try:
+        append_llm_log(
+            str(settings.get("llm_base_url") or ""),
+            str(settings.get("llm_model") or ""),
+            status,
+            error_summary,
+        )
+    except SessionError:
+        return
+
+
 def complete_json(messages: list[dict[str, Any]]) -> str:
     client, settings = _client()
-    response = client.chat.completions.create(
-        model=settings["llm_model"],
-        messages=messages,
-        temperature=0.2,
-    )
-    content = response.choices[0].message.content or ""
+    try:
+        response = client.chat.completions.create(
+            model=settings["llm_model"],
+            messages=messages,
+            temperature=0.2,
+        )
+        content = response.choices[0].message.content or ""
+    except APITimeoutError as exc:
+        log_llm_failure("llm_request_timeout")
+        _safe_record_llm_log(settings, "timeout", "timeout")
+        raise LLMError("识别失败：请求超时") from exc
+    except APIStatusError as exc:
+        status_code = int(exc.status_code)
+        log_llm_failure("llm_request_failed", status_code)
+        _safe_record_llm_log(settings, str(status_code), f"status={status_code}")
+        raise LLMError("识别失败：模型服务返回错误") from exc
+    except APIConnectionError as exc:
+        log_llm_failure("llm_request_failed")
+        _safe_record_llm_log(settings, "connection_error", "connection_error")
+        raise LLMError("识别失败：无法连接模型服务") from exc
+    except LLMError:
+        raise
+    except Exception as exc:
+        log_llm_failure("llm_request_failed")
+        _safe_record_llm_log(settings, "error", type(exc).__name__)
+        raise LLMError("识别失败：模型请求失败") from exc
+    _safe_record_llm_log(settings, "ok", "")
     return content
 
 
@@ -118,7 +158,7 @@ def extract_from_text(
             return draft
         except LLMError:
             raise
-        except Exception as exc:
-            last_error = str(exc) or last_error
+        except Exception:
+            last_error = "模型返回格式无法解析"
             messages.append({"role": "user", "content": "上次输出无法解析，请只返回符合格式的 JSON。"})
     raise LLMError(f"识别失败：{last_error}")

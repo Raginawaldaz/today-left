@@ -10,7 +10,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="today-left 每日工作清单")
     parser.add_argument("--no-window", action="store_true", help="只启动本机服务，不打开窗口")
     parser.add_argument("--port", type=int, default=0, help="端口，0 表示自动选择空闲端口")
+    parser.add_argument("--debug", action="store_true", help="输出详细日志，默认关闭")
     args = parser.parse_args()
+
+    from app.logging_setup import setup_logging
+
+    setup_logging(debug=args.debug)
 
     if args.no_window:
         import uvicorn
@@ -18,12 +23,17 @@ def main() -> None:
         from app.desktop import find_free_port
 
         port = args.port or find_free_port()
-        uvicorn.run("app.main:app", host="127.0.0.1", port=port, log_level="info")
+        uvicorn.run(
+            "app.main:app",
+            host="127.0.0.1",
+            port=port,
+            log_level="debug" if args.debug else "warning",
+        )
         return
 
     from app.desktop import run_desktop
 
-    run_desktop(port=args.port)
+    run_desktop(port=args.port, debug=args.debug)
 
 
 if __name__ == "__main__":

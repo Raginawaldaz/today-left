@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import socket
 import threading
 import time
@@ -12,16 +11,8 @@ import urllib.request
 import uvicorn
 import webview
 
+from app.logging_setup import is_debug, setup_logging
 from app.main import app
-from app.paths import log_path
-
-
-def _setup_logging() -> None:
-    logging.basicConfig(
-        filename=str(log_path()),
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
 
 
 def find_free_port() -> int:
@@ -48,7 +39,7 @@ def start_server(port: int) -> uvicorn.Server:
         app,
         host="127.0.0.1",
         port=port,
-        log_level="info",
+        log_level="debug" if is_debug() else "warning",
         access_log=False,
     )
     server = uvicorn.Server(config)
@@ -58,14 +49,17 @@ def start_server(port: int) -> uvicorn.Server:
     return server
 
 
-def run_desktop(port: int = 0) -> None:
-    _setup_logging()
+def run_desktop(port: int = 0, debug: bool = False) -> None:
+    setup_logging(debug=debug)
     chosen = port or find_free_port()
     server = start_server(chosen)
-    logging.info("desktop window opening on port %s", chosen)
     try:
         webview.create_window("today-left", f"http://127.0.0.1:{chosen}/", width=1180, height=780)
         webview.start()
+    except Exception:
+        from app.logging_setup import get_logger
+
+        get_logger().exception("desktop_window_failed")
+        raise
     finally:
         server.should_exit = True
-        logging.info("desktop window closed")

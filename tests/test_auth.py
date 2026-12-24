@@ -110,6 +110,11 @@ def test_accounts_file_hides_password(raw_client):
     assert PASSWORD not in text
     assert "password_hash" in text
     assert "wrapped_dek" in text
+    assert "alice" not in text
+    payload = json.loads(text)
+    assert "username" not in payload["accounts"][0]
+    assert "username_hash" in payload["accounts"][0]
+    assert "username_salt" in payload
 
 
 def test_vault_hides_task_title(raw_client):
@@ -130,4 +135,4 @@ def test_wrong_password_cannot_open_vault(raw_client):
     account_id = json.loads(accounts_path().read_text(encoding="utf-8"))["accounts"][0]["id"]
     vault = vault_path(account_id).read_bytes()
     with pytest.raises(CryptoError):
-        decrypt_bytes(b"0" * 32, vault)
+        decrypt_bytes(b"0" * 32, vault, account_id)
