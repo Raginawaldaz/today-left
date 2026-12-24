@@ -266,8 +266,11 @@ def bind_close_to_tray(
             active.tray_ready = False
         else:
             active.tray_ready = tray.is_running
-        if pet is not None:
-            pet.start()
+
+    def on_shown() -> None:
+        if pet is None:
+            return
+        pet.start()
 
     def on_closing() -> bool | None:
         result = active.handle_closing()
@@ -282,6 +285,7 @@ def bind_close_to_tray(
         _stop_tray(tray)
 
     window.events.before_show += on_before_show
+    window.events.shown += on_shown
     window.events.closing += on_closing
     window.events.closed += on_closed
     return active

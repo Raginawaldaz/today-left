@@ -84,8 +84,6 @@ class PetDesktop:
             )
             pet.start()
             self._pet = pet
-            if pet.is_hidden:
-                self.hide_card()
         except Exception:
             get_logger().exception("pet_start_failed")
             self._pet = None
@@ -125,6 +123,8 @@ class PetDesktop:
         card = self._card
         if card is None:
             return
+        if not self._card_ready():
+            return
         try:
             self._place_card()
             card.show()
@@ -137,10 +137,23 @@ class PetDesktop:
         self._card_open = False
         if card is None:
             return
+        if not self._card_ready():
+            return
         try:
             card.hide()
         except Exception:
             get_logger().exception("pet_card_hide_failed")
+
+    def _card_ready(self) -> bool:
+        """卡片窗口是否已完成首次显示；未就绪时 hide/show/move 会阻塞等待。"""
+        card = self._card
+        if card is None:
+            return False
+        shown = getattr(getattr(card, "events", None), "shown", None)
+        is_set = getattr(shown, "is_set", None)
+        if not callable(is_set):
+            return False
+        return bool(is_set())
 
     def show_main(self) -> None:
         self._main_session.show_window()
