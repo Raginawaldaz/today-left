@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 from datetime import date
+
+import httpx2
+from openai import APIConnectionError, APIStatusError, APITimeoutError
 
 from app.db import connect, list_llm_logs
 from app.logging_setup import setup_logging
-from app.paths import log_path
+from app.paths import accounts_path, log_path, vault_path
 from app.services import llm
 from tests.conftest import TEST_PASSWORD, TEST_USERNAME
 
@@ -77,6 +81,10 @@ def _patch_llm(monkeypatch, captured: dict, content: str = SECRET_REPORT, error:
     class FakeClient:
         chat = FakeChat()
 
+    class FakeHttpClient:
+        def close(self) -> None:
+            return None
+
     monkeypatch.setattr(
         llm,
         "_client",
@@ -88,6 +96,7 @@ def _patch_llm(monkeypatch, captured: dict, content: str = SECRET_REPORT, error:
                 "llm_model": "demo-model",
                 "llm_supports_vision": False,
             },
+            FakeHttpClient(),
         ),
     )
 
@@ -342,3 +351,225 @@ def test_weekly_outer_log_hides_sensitive_content(client, monkeypatch):
     assert SECRET_URL not in text
     assert "weekly-llm.example.test" not in text
     assert SECRET_KEY not in text
+
+
+def _current_account_id() -> str:
+    store = json.loads(accounts_path().read_text(encoding="utf-8"))
+    return str(store["accounts"][0]["id"])
+
+
+def _disk_bytes() -> tuple[bytes, bytes]:
+    account_id = _current_account_id()
+    return accounts_path().read_bytes(), vault_path(account_id).read_bytes()
+
+
+def _assert_outer_log_hides_secrets() -> str:
+    text = log_path().read_text(encoding="utf-8") if log_path().exists() else ""
+    assert SECRET_TITLE not in text
+    assert SECRET_DETAIL not in text
+    assert SECRET_PROMPT not in text
+    assert SECRET_REPORT not in text
+    assert SECRET_URL not in text
+    assert "weekly-llm.example.test" not in text
+    assert SECRET_KEY not in text
+    return text
+
+
+def _assert_inner_logs_hide_content() -> None:
+    blob = json.dumps(list_llm_logs(), ensure_ascii=False)
+    assert SECRET_PROMPT not in blob
+    assert SECRET_TITLE not in blob
+    assert SECRET_DETAIL not in blob
+    assert SECRET_REPORT not in blob
+
+
+def _weekly_report_calls(client, **kwargs):
+    return [
+        client.get("/api/weekly-report/dates", **kwargs),
+        client.post("/api/weekly-report/tasks", json={"dates": []}, **kwargs),
+        client.put(
+            "/api/weekly-report/prompt",
+            json={"weekly_report_prompt": "x"},
+            **kwargs,
+        ),
+        client.post(
+            "/api/weekly-report/generate",
+            json={"task_ids": [1], "mode": "plain"},
+            **kwargs,
+        ),
+    ]
+
+
+def _llm_http_request() -> httpx2.Request:
+    return httpx2.Request("POST", f"{SECRET_URL}/chat/completions")
+
+
+def test_weekly_prompt_is_encrypted_on_disk(client):
+    saved = client.put(
+        "/api/weekly-report/prompt",
+        json={"weekly_report_prompt": SECRET_PROMPT},
+    )
+    assert saved.status_code == 200
+    accounts_raw, vault_raw = _disk_bytes()
+    marker = SECRET_PROMPT.encode("utf-8")
+    assert marker not in accounts_raw
+    assert marker not in vault_raw
+
+
+def test_weekly_prompt_isolated_across_accounts(raw_client):
+    alice = raw_client.post(
+        "/api/auth/register",
+        json={
+            "username": "alice-prompt",
+            "password": TEST_PASSWORD,
+            "password_confirm": TEST_PASSWORD,
+        },
+    )
+    assert alice.status_code == 200
+    saved = raw_client.put(
+        "/api/weekly-report/prompt",
+        json={"weekly_report_prompt": SECRET_PROMPT},
+    )
+    assert saved.status_code == 200
+    raw_client.post("/api/auth/logout")
+
+    bob = raw_client.post(
+        "/api/auth/register",
+        json={
+            "username": "bob-prompt",
+            "password": TEST_PASSWORD,
+            "password_confirm": TEST_PASSWORD,
+        },
+    )
+    assert bob.status_code == 200
+    dates = raw_client.get("/api/weekly-report/dates").json()
+    assert dates["weekly_report_prompt"] == ""
+
+
+def test_generate_rejects_incomplete_task_ids(client):
+    todo = client.post("/api/tasks", json={"title": "尚未完成"}).json()
+    rejected = client.post(
+        "/api/weekly-report/generate",
+        json={"task_ids": [todo["id"]], "mode": "plain"},
+    )
+    assert rejected.status_code == 400
+    assert "已完成" in rejected.json()["detail"]
+
+
+def test_plain_and_failed_ai_keep_saved_prompt(client):
+    saved = client.put(
+        "/api/weekly-report/prompt",
+        json={"weekly_report_prompt": SECRET_PROMPT},
+    )
+    assert saved.status_code == 200
+    done = _complete(client, SECRET_TITLE, detail=SECRET_DETAIL)
+
+    plain = client.post(
+        "/api/weekly-report/generate",
+        json={
+            "task_ids": [done["id"]],
+            "prompt": "plain-mode-should-not-save",
+            "mode": "plain",
+        },
+    )
+    assert plain.status_code == 200
+    assert client.get("/api/weekly-report/dates").json()["weekly_report_prompt"] == SECRET_PROMPT
+
+    empty = client.post(
+        "/api/weekly-report/generate",
+        json={"task_ids": [99999], "prompt": "invalid-ids-prompt", "mode": "ai"},
+    )
+    assert empty.status_code == 400
+    assert client.get("/api/weekly-report/dates").json()["weekly_report_prompt"] == SECRET_PROMPT
+
+    missing_llm = client.post(
+        "/api/weekly-report/generate",
+        json={
+            "task_ids": [done["id"]],
+            "prompt": "no-llm-prompt",
+            "mode": "ai",
+        },
+    )
+    assert missing_llm.status_code == 400
+    assert client.get("/api/weekly-report/dates").json()["weekly_report_prompt"] == SECRET_PROMPT
+
+
+def test_ai_success_logs_hide_sensitive_content(client, monkeypatch):
+    setup_logging(debug=False)
+    task = _complete(client, SECRET_TITLE, detail=SECRET_DETAIL)
+    _configure_llm(client)
+    captured: dict = {}
+    _patch_llm(monkeypatch, captured)
+    generated = client.post(
+        "/api/weekly-report/generate",
+        json={
+            "task_ids": [task["id"]],
+            "prompt": SECRET_PROMPT,
+            "mode": "ai",
+        },
+    )
+    assert generated.status_code == 200
+    assert generated.json()["text"] == SECRET_REPORT
+    _assert_outer_log_hides_secrets()
+    logs = list_llm_logs()
+    assert logs
+    assert logs[0]["status"] == "ok"
+    _assert_inner_logs_hide_content()
+
+
+def test_ai_sdk_errors_hide_sensitive_content(client, monkeypatch):
+    setup_logging(debug=False)
+    task = _complete(client, SECRET_TITLE, detail=SECRET_DETAIL)
+    _configure_llm(client)
+    request = _llm_http_request()
+    cases = [
+        (
+            APIStatusError(
+                f"status {SECRET_URL} {SECRET_TITLE} {SECRET_PROMPT} {SECRET_REPORT}",
+                response=httpx2.Response(503, request=request),
+                body=None,
+            ),
+            "llm_request_failed",
+        ),
+        (
+            APIConnectionError(
+                message=f"connect {SECRET_URL} {SECRET_TITLE} {SECRET_PROMPT}",
+                request=request,
+            ),
+            "llm_request_failed",
+        ),
+        (APITimeoutError(request), "llm_request_timeout"),
+    ]
+    for error, event in cases:
+        captured: dict = {}
+        _patch_llm(monkeypatch, captured, error=error)
+        failed = client.post(
+            "/api/weekly-report/generate",
+            json={
+                "task_ids": [task["id"]],
+                "prompt": SECRET_PROMPT,
+                "mode": "ai",
+            },
+        )
+        assert failed.status_code == 400
+        assert SECRET_TITLE not in failed.text
+        assert SECRET_PROMPT not in failed.text
+        assert SECRET_REPORT not in failed.text
+        assert SECRET_URL not in failed.text
+        text = _assert_outer_log_hides_secrets()
+        assert event in text
+        _assert_inner_logs_hide_content()
+
+
+def test_weekly_report_logout_returns_401(client):
+    logged_out = client.post("/api/auth/logout")
+    assert logged_out.status_code == 200
+    for response in _weekly_report_calls(client):
+        assert response.status_code == 401
+
+
+def test_weekly_report_missing_header_returns_403(client):
+    for response in _weekly_report_calls(client, headers={"X-Today-Left": "0"}):
+        assert response.status_code == 403
+    for response in _weekly_report_calls(client, headers={"X-Today-Left": ""}):
+        assert response.status_code == 403

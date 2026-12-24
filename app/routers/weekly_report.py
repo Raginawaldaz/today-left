@@ -56,7 +56,6 @@ def save_weekly_report_prompt(payload: WeeklyReportPromptUpdate) -> dict:
 
 @router.post("/api/weekly-report/generate", response_model=WeeklyReportGenerateOut)
 def generate_report(payload: WeeklyReportGenerateRequest) -> dict:
-    prompt = _maybe_save_prompt(payload.prompt)
     loaded = db.get_tasks_by_ids(payload.task_ids)
     tasks = [item for item in loaded if item.get("status") == "done"]
     if not tasks:
@@ -69,6 +68,7 @@ def generate_report(payload: WeeklyReportGenerateRequest) -> dict:
             status_code=400,
             detail="还没有配置 LLM，请先到设置页填写接口信息",
         )
+    prompt = _maybe_save_prompt(payload.prompt)
     try:
         text = generate_weekly_report(tasks, prompt, incomplete)
     except LLMError as exc:

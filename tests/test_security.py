@@ -206,12 +206,24 @@ def test_outer_log_redacts_llm_secrets_and_skips_lifecycle(
             f"connect failed {secret_url} host=secret-llm.example.test key={secret_key}"
         )
 
-    monkeypatch.setattr(llm, "_client", lambda: (object(), {
-        "llm_base_url": secret_url,
-        "llm_api_key": secret_key,
-        "llm_model": "demo-model",
-        "llm_supports_vision": False,
-    }))
+    class FakeHttpClient:
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        llm,
+        "_client",
+        lambda: (
+            object(),
+            {
+                "llm_base_url": secret_url,
+                "llm_api_key": secret_key,
+                "llm_model": "demo-model",
+                "llm_supports_vision": False,
+            },
+            FakeHttpClient(),
+        ),
+    )
     monkeypatch.setattr(llm, "complete_json", llm.complete_json)
 
     class FakeCompletions:
@@ -235,6 +247,7 @@ def test_outer_log_redacts_llm_secrets_and_skips_lifecycle(
                 "llm_model": "demo-model",
                 "llm_supports_vision": False,
             },
+            FakeHttpClient(),
         ),
     )
     response = client.post("/api/extract", json={"text": "整理今天的事"})

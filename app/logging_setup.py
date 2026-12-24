@@ -197,6 +197,8 @@ def setup_logging(debug: bool | None = None) -> None:
         logging.DEBUG if _DEBUG else logging.WARNING
     )
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    for logger_name in ("httpx", "httpcore", "httpx2", "httpcore2", "openai"):
+        logging.getLogger(logger_name).setLevel(logging.WARNING)
     _CONFIGURED = True
     _CONFIGURED_PATH = target_path
     _install_excepthook()

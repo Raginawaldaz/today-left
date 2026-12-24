@@ -19,6 +19,13 @@ const weeklyState = {
   llmConfigured: false,
 };
 
+let weeklyAbort = null;
+let weeklyGeneration = 0;
+
+function generateRequestStale(token, controller) {
+  return controller.signal.aborted || token !== weeklyGeneration;
+}
+
 function parseIso(iso) {
   return new Date(`${iso}T00:00:00`);
 }
@@ -304,9 +311,13 @@ function renderOutputPanel() {
         text: "保存提示词",
         onClick: async () => {
           try {
-            const saved = await api.saveWeeklyReportPrompt({ weekly_report_prompt: weeklyState.prompt.trim() });
+            const trimmed = weeklyState.prompt.trim();
+            weeklyState.prompt = trimmed;
+            promptInput.value = trimmed;
+            const saved = await api.saveWeeklyReportPrompt({ weekly_report_prompt: trimmed });
             weeklyState.savedPrompt = saved.weekly_report_prompt;
             weeklyState.prompt = saved.weekly_report_prompt;
+            promptInput.value = saved.weekly_report_prompt;
             showToast("提示词已保存");
           } catch (error) {
             showToast(error.message || "保存失败");
@@ -375,7 +386,7 @@ function renderOutputPanel() {
         document.body.append(link);
         link.click();
         link.remove();
-        URL.revokeObjectURL(url);
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       },
     }),
   ]));
@@ -410,18 +421,28 @@ async function generate(mode) {
     showToast("还没有配置 LLM，请先到设置页填写接口信息");
     return;
   }
+  if (weeklyAbort) weeklyAbort.abort();
+  weeklyGeneration += 1;
+  const token = weeklyGeneration;
+  const controller = new AbortController();
+  weeklyAbort = controller;
+  const payload = {
+    task_ids: ids,
+    include_incomplete: weeklyState.includeIncomplete,
+    mode,
+  };
+  if (mode !== "plain") payload.prompt = weeklyState.prompt.trim();
   try {
-    const result = await api.generateWeeklyReport({
-      task_ids: ids,
-      include_incomplete: weeklyState.includeIncomplete,
-      prompt: weeklyState.prompt.trim(),
-      mode,
-    });
+    const result = await api.generateWeeklyReport(payload, controller.signal);
+    if (generateRequestStale(token, controller)) return;
     weeklyState.output = result.text || "";
-    weeklyState.savedPrompt = weeklyState.prompt.trim();
+    if (mode === "ai") weeklyState.savedPrompt = weeklyState.prompt.trim();
     renderWeeklyPage();
   } catch (error) {
+    if (generateRequestStale(token, controller) || error.name === "AbortError") return;
     showToast(error.message || "生成失败");
+  } finally {
+    if (weeklyAbort === controller) weeklyAbort = null;
   }
 }
 
@@ -449,6 +470,11 @@ export async function renderWeeklyReportPage() {
 }
 
 export function resetWeeklyReportPage() {
+  if (weeklyAbort) {
+    weeklyAbort.abort();
+    weeklyAbort = null;
+  }
+  weeklyGeneration += 1;
   weeklyState.preset = "this-week";
   weeklyState.rangeStart = "";
   weeklyState.rangeEnd = "";

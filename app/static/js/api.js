@@ -51,5 +51,6 @@ export const api = {
   weeklyReportDates: () => request("/api/weekly-report/dates"),
   weeklyReportTasks: (payload) => request("/api/weekly-report/tasks", { method: "POST", body: JSON.stringify(payload) }),
   saveWeeklyReportPrompt: (payload) => request("/api/weekly-report/prompt", { method: "PUT", body: JSON.stringify(payload) }),
-  generateWeeklyReport: (payload) => request("/api/weekly-report/generate", { method: "POST", body: JSON.stringify(payload) }),
+  generateWeeklyReport: (payload, signal) =>
+    request("/api/weekly-report/generate", { method: "POST", body: JSON.stringify(payload), signal }),
 };

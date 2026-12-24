@@ -39,18 +39,22 @@ class LLMError(Exception):
     pass
 
 
-def _client() -> tuple[OpenAI, dict[str, Any]]:
+def _client() -> tuple[OpenAI, dict[str, Any], httpx2.Client]:
     settings = load_settings()
     if not (settings["llm_base_url"] and settings["llm_api_key"] and settings["llm_model"]):
         raise LLMError("还没有配置 LLM，请先到设置页填写接口信息")
     local = any(host in settings["llm_base_url"] for host in ("localhost", "127.0.0.1"))
     http_client = httpx2.Client(timeout=60.0, trust_env=not local)
-    client = OpenAI(
-        base_url=settings["llm_base_url"],
-        api_key=settings["llm_api_key"],
-        http_client=http_client,
-    )
-    return client, settings
+    try:
+        client = OpenAI(
+            base_url=settings["llm_base_url"],
+            api_key=settings["llm_api_key"],
+            http_client=http_client,
+        )
+    except Exception:
+        http_client.close()
+        raise
+    return client, settings, http_client
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -94,13 +98,25 @@ def _safe_record_llm_log(
         return
 
 
+def _record_llm_log_if_ready(
+    settings: dict[str, Any] | None,
+    status: str,
+    error_summary: str = "",
+) -> None:
+    if settings is None:
+        return
+    _safe_record_llm_log(settings, status, error_summary)
+
+
 def complete_text(
     messages: list[dict[str, Any]],
     *,
     error_prefix: str = "识别失败",
 ) -> str:
-    client, settings = _client()
+    settings: dict[str, Any] | None = None
+    http_client: httpx2.Client | None = None
     try:
+        client, settings, http_client = _client()
         response = client.chat.completions.create(
             model=settings["llm_model"],
             messages=messages,
@@ -109,24 +125,27 @@ def complete_text(
         content = response.choices[0].message.content or ""
     except APITimeoutError as exc:
         log_llm_failure("llm_request_timeout")
-        _safe_record_llm_log(settings, "timeout", "timeout")
+        _record_llm_log_if_ready(settings, "timeout", "timeout")
         raise LLMError(f"{error_prefix}：请求超时") from exc
     except APIStatusError as exc:
         status_code = int(exc.status_code)
         log_llm_failure("llm_request_failed", status_code)
-        _safe_record_llm_log(settings, str(status_code), f"status={status_code}")
+        _record_llm_log_if_ready(settings, str(status_code), f"status={status_code}")
         raise LLMError(f"{error_prefix}：模型服务返回错误") from exc
     except APIConnectionError as exc:
         log_llm_failure("llm_request_failed")
-        _safe_record_llm_log(settings, "connection_error", "connection_error")
+        _record_llm_log_if_ready(settings, "connection_error", "connection_error")
         raise LLMError(f"{error_prefix}：无法连接模型服务") from exc
     except LLMError:
         raise
     except Exception as exc:
         log_llm_failure("llm_request_failed")
-        _safe_record_llm_log(settings, "error", type(exc).__name__)
+        _record_llm_log_if_ready(settings, "error", type(exc).__name__)
         raise LLMError(f"{error_prefix}：模型请求失败") from exc
-    _safe_record_llm_log(settings, "ok", "")
+    finally:
+        if http_client is not None:
+            http_client.close()
+    _record_llm_log_if_ready(settings, "ok", "")
     return content
 
 
