@@ -173,6 +173,21 @@ class DesktopApi:
             return {"ok": False, "pet_size": pet_size()}
         return {"ok": True, "pet_size": current}
 
+    def recenter_pet(self) -> dict[str, bool]:
+        """把桌宠移回屏幕正中间。
+
+        Returns:
+            成功时 ok 为 True；桌宠未打开或移动失败时 ok 为 False。
+        """
+        pet = self._pet
+        if pet is None:
+            return {"ok": False}
+        try:
+            return {"ok": bool(pet.recenter())}
+        except Exception:
+            get_logger().exception("desktop_pet_recenter_failed")
+            return {"ok": False}
+
     def export_weekly_report(self, filename: str, text: str) -> dict[str, bool | str]:
         """选择目录并保存周报 txt。
 

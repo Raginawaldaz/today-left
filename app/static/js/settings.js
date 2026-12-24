@@ -35,6 +35,12 @@ export async function renderSettingsPage() {
     el("label", { text: "桌宠大小" }),
     el("div", { className: "pet-size-row" }, [sizeSlider, sizeValue]),
   ]));
+  const recenterBtn = el("button", {
+    className: "btn btn-ghost",
+    type: "button",
+    text: "回到屏幕中间",
+  });
+  petCard.append(el("div", { className: "hero-actions" }, [recenterBtn]));
   await mountPetAppearance(petCard);
   petEnabled.addEventListener("change", async () => {
     const wanted = petEnabled.checked;
@@ -46,6 +52,23 @@ export async function renderSettingsPage() {
     } catch (error) {
       petEnabled.checked = !wanted;
       showToast(error.message || "保存失败");
+    }
+  });
+  recenterBtn.addEventListener("click", async () => {
+    const method = await resolveDesktopPetMethod("recenter_pet");
+    if (!method) {
+      showToast("仅桌面端可用");
+      return;
+    }
+    try {
+      const result = await method();
+      if (result && result.ok) {
+        showToast("桌宠已回到屏幕中间");
+        return;
+      }
+      showToast("请先打开桌宠");
+    } catch (error) {
+      showToast(error.message || "回到屏幕中间失败");
     }
   });
   let currentSize = savedSize;

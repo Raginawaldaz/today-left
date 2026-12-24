@@ -208,6 +208,25 @@ class PetDesktop:
             except Exception:
                 get_logger().exception("pet_card_place_failed")
 
+    def recenter(self) -> bool:
+        """收起卡片并把小羊移回屏幕中间；未打开时返回 False。"""
+        pet = self._pet
+        if pet is None or not pet_enabled():
+            return False
+        was_hidden = pet.is_hidden
+        self.hide_card()
+        recenter = getattr(pet, "recenter", None)
+        if not callable(recenter):
+            return False
+        try:
+            moved = bool(recenter())
+        except Exception:
+            get_logger().exception("pet_recenter_failed")
+            return False
+        if moved and was_hidden:
+            self._refresh_tray_menu()
+        return moved
+
     def refresh_pet(self) -> None:
         pet = self._pet
         if pet is None:

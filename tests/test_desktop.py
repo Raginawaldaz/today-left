@@ -183,6 +183,33 @@ def test_set_pet_size_updates_pref(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert rejected["pet_size"] == 96
 
 
+class FakeRecenterPet:
+    """记录回到中间调用次数的假桌宠编排。"""
+
+    def __init__(self, ok: bool) -> None:
+        self.ok = ok
+        self.calls = 0
+
+    def recenter(self) -> bool:
+        self.calls += 1
+        return self.ok
+
+
+def test_recenter_pet_without_desktop() -> None:
+    assert DesktopApi().recenter_pet() == {"ok": False}
+
+
+def test_recenter_pet_calls_desktop() -> None:
+    pet = FakeRecenterPet(True)
+    api = DesktopApi()
+    api.bind_pet(pet)
+    assert api.recenter_pet() == {"ok": True}
+    assert pet.calls == 1
+    failed = FakeRecenterPet(False)
+    api.bind_pet(failed)
+    assert api.recenter_pet() == {"ok": False}
+
+
 def test_export_weekly_report_rejects_unsafe_name(monkeypatch: pytest.MonkeyPatch):
     called = {"dialog": False}
 

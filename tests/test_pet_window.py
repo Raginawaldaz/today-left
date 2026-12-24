@@ -10,11 +10,20 @@ from app.pet_window import (
     PET_SIZE_DEFAULT,
     PET_SIZE_MAX,
     PET_SIZE_MIN,
+    PEEK_LEFT,
+    PEEK_RIGHT,
     bubble_text,
+    center_origin,
+    clamp_drag_origin,
     clamp_origin,
     display_bubble,
     load_pet_state,
+    normalize_peek_side,
     normalize_pet_size,
+    peek_hit_alpha,
+    peek_origin,
+    peek_side,
+    reveal_origin,
     save_pet_state,
     set_pet_size,
     sprite_name,
@@ -66,6 +75,38 @@ def test_clamp_origin_keeps_window_inside_work_area() -> None:
     assert clamp_origin(1900, 1000, 100, 100, area) == (1820, 940)
 
 
+def test_peek_helpers_snap_tuck_and_reveal() -> None:
+    area = (0, 0, 1920, 1040)
+    assert peek_side(0, 100, area) == PEEK_LEFT
+    assert peek_side(8, 100, area) == PEEK_LEFT
+    assert peek_side(9, 100, area) is None
+    assert peek_side(1820, 100, area) == PEEK_RIGHT
+    assert peek_side(1812, 100, area) == PEEK_RIGHT
+    assert peek_side(1811, 100, area) is None
+    assert peek_origin(PEEK_LEFT, -10, 100, area) == (-50, 0)
+    assert peek_origin(PEEK_RIGHT, 1000, 100, area) == (1870, 940)
+    assert reveal_origin(PEEK_LEFT, 20, 100, area) == (0, 20)
+    assert reveal_origin(PEEK_RIGHT, 20, 100, area) == (1820, 20)
+    assert clamp_drag_origin(-80, -10, 100, 100, area) == (-50, 0)
+    assert clamp_drag_origin(1900, 1000, 100, 100, area) == (1870, 940)
+    assert normalize_peek_side("left") == PEEK_LEFT
+    assert normalize_peek_side("up") is None
+
+
+def test_peek_hit_alpha_only_when_revealed() -> None:
+    assert peek_hit_alpha(None, False) == 0
+    assert peek_hit_alpha(None, True) == 0
+    assert peek_hit_alpha(PEEK_LEFT, False) == 0
+    assert peek_hit_alpha(PEEK_LEFT, True) == 1
+    assert peek_hit_alpha(PEEK_RIGHT, True) == 1
+
+
+def test_center_origin_places_window_in_the_middle() -> None:
+    area = (0, 0, 1920, 1040)
+    assert center_origin(100, area) == (910, 470)
+    assert center_origin(2000, area) == (0, 0)
+
+
 def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
     save_pet_state(hidden=True, x=120, y=340)
@@ -77,6 +118,7 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
         "enabled": True,
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
+        "peek_side": None,
     }
     raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
     assert "title" not in raw
@@ -97,6 +139,7 @@ def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
         "enabled": True,
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
+        "peek_side": None,
     }
 
 
@@ -112,6 +155,7 @@ def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> 
         "enabled": False,
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
+        "peek_side": None,
     }
 
 
@@ -129,6 +173,18 @@ def test_pet_size_defaults_and_clamps(tmp_path, monkeypatch) -> None:
     (tmp_path / "pet.json").write_text('{"hidden": false, "size": 40}', encoding="utf-8")
     assert load_pet_state()["size"] == PET_SIZE_MIN
     assert window_size_for(PET_SIZE_DEFAULT) == PET_SIZE_DEFAULT + 44
+
+
+def test_pet_state_saves_and_keeps_peek_side(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    save_pet_state(hidden=False, x=-50, y=20, peek_side="left")
+    assert load_pet_state()["peek_side"] == "left"
+    save_pet_state(hidden=True, x=-50, y=20)
+    assert load_pet_state()["peek_side"] == "left"
+    save_pet_state(hidden=False, x=10, y=20, peek_side=None)
+    assert load_pet_state()["peek_side"] is None
+    (tmp_path / "pet.json").write_text('{"hidden": false, "peek_side": "up"}', encoding="utf-8")
+    assert load_pet_state()["peek_side"] is None
 
 
 def test_pet_state_keeps_stroll_when_saving_position(tmp_path, monkeypatch) -> None:

@@ -87,6 +87,11 @@ DRAG_TILT_SCALE = 1.4
 DRAG_TILT_MAX = 24.0
 PARTICLE_LIFE_PAD = 0.2
 STROLL_EDGE = 6
+PEEK_LEFT = "left"
+PEEK_RIGHT = "right"
+PEEK_SNAP = 8
+PEEK_KEEP = object()
+PEEK_HIT_ALPHA = 1
 ALPHA_HIT_MIN = 16
 GWL_EXSTYLE = -20
 WS_EX_LAYERED = 0x00080000
@@ -172,6 +177,70 @@ def clamp_origin(x: int, y: int, width: int, height: int, area: tuple[int, int, 
     return min(max(x, left), max_x), min(max(y, top), max_y)
 
 
+def clamp_drag_origin(
+    x: int, y: int, width: int, height: int, area: tuple[int, int, int, int]
+) -> tuple[int, int]:
+    """拖拽时左右允许半窗出屏，上下仍留在工作区内。"""
+    left, top, right, bottom = area
+    hidden = width // 2
+    min_x = left - hidden
+    max_x = right - (width - hidden)
+    max_y = max(top, bottom - height)
+    return min(max(x, min_x), max(min_x, max_x)), min(max(y, top), max_y)
+
+
+def peek_side(x: int, window: int, area: tuple[int, int, int, int]) -> str | None:
+    """窗口靠近工作区左缘或右缘时返回贴边方向。"""
+    left, _top, right, _bottom = area
+    if x <= left + PEEK_SNAP:
+        return PEEK_LEFT
+    if x + window >= right - PEEK_SNAP:
+        return PEEK_RIGHT
+    return None
+
+
+def peek_origin(
+    side: str, y: int, window: int, area: tuple[int, int, int, int]
+) -> tuple[int, int]:
+    """半探头时的窗口位置：大约一半移出屏幕。"""
+    left, _top, right, _bottom = area
+    hidden = window // 2
+    x = left - hidden if side == PEEK_LEFT else right - (window - hidden)
+    _clamped_x, clamped_y = clamp_origin(left, y, window, window, area)
+    return x, clamped_y
+
+
+def reveal_origin(
+    side: str, y: int, window: int, area: tuple[int, int, int, int]
+) -> tuple[int, int]:
+    """贴边滑出后的窗口位置：整窗回到工作区内。"""
+    left, _top, right, _bottom = area
+    x = left if side == PEEK_LEFT else right - window
+    return clamp_origin(x, y, window, window, area)
+
+
+def peek_hit_alpha(side: str | None, revealed: bool) -> int:
+    """贴边滑出时返回窗口底色 alpha，其余时间为 0。"""
+    if side is not None and revealed:
+        return PEEK_HIT_ALPHA
+    return 0
+
+
+def center_origin(window: int, area: tuple[int, int, int, int]) -> tuple[int, int]:
+    """把窗口放到工作区正中间，并夹紧到可见范围。"""
+    left, top, right, bottom = area
+    x = left + (right - left - window) // 2
+    y = top + (bottom - top - window) // 2
+    return clamp_origin(x, y, window, window, area)
+
+
+def normalize_peek_side(value: object) -> str | None:
+    """只接受 left / right；其它值视为未探头。"""
+    if value == PEEK_LEFT or value == PEEK_RIGHT:
+        return str(value)
+    return None
+
+
 def normalize_pet_size(value: object) -> int:
     """把桌宠大小夹紧到允许范围；非法值返回默认大小。"""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -192,11 +261,12 @@ def _default_pet_state() -> dict[str, Any]:
         "enabled": True,
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
+        "peek_side": None,
     }
 
 
 def load_pet_state() -> dict[str, Any]:
-    """读取桌宠位置、显隐、启用、自主散步开关和大小；文件缺失或损坏时返回默认值。"""
+    """读取桌宠位置、显隐、启用、自主散步开关、大小和贴边探头；文件缺失或损坏时返回默认值。"""
     path = pet_state_path()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -215,6 +285,7 @@ def load_pet_state() -> dict[str, Any]:
         "enabled": True if enabled is None else bool(enabled),
         "stroll_enabled": True if stroll is None else bool(stroll),
         "size": normalize_pet_size(payload.get("size")),
+        "peek_side": normalize_peek_side(payload.get("peek_side")),
     }
 
 
@@ -226,8 +297,9 @@ def save_pet_state(
     enabled: bool | None = None,
     stroll_enabled: bool | None = None,
     size: int | None = None,
+    peek_side: object = PEEK_KEEP,
 ) -> None:
-    """把桌宠位置、显隐、启用、自主散步开关和大小写入 data/pet.json。"""
+    """把桌宠位置、显隐、启用、自主散步开关、大小和贴边探头写入 data/pet.json。"""
     current = load_pet_state()
     payload = {
         "hidden": bool(hidden),
@@ -238,6 +310,9 @@ def save_pet_state(
             current["stroll_enabled"] if stroll_enabled is None else bool(stroll_enabled)
         ),
         "size": current["size"] if size is None else normalize_pet_size(size),
+        "peek_side": (
+            current["peek_side"] if peek_side is PEEK_KEEP else normalize_peek_side(peek_side)
+        ),
     }
     path = pet_state_path()
     try:
@@ -318,6 +393,8 @@ class WindowsPet:
         self._menu_open = False
         self._facing_left = False
         self._stroll_enabled = True
+        self._peek_side: str | None = None
+        self._peek_revealed = False
         self._size = PET_SIZE_DEFAULT
         self._drag_origin = (0, 0)
         self._press_screen = (0, 0)
@@ -400,6 +477,9 @@ class WindowsPet:
         self._card_open = bool(opened)
         if self._card_open:
             _invoke_on_ui(self._stop_walk)
+            _invoke_on_ui(self._reveal_peek)
+            return
+        _invoke_on_ui(self._tuck_peek_if_idle)
 
     def set_size(self, size: int) -> None:
         """按新大小重绘桌宠窗口，并保持脚底位置。"""
@@ -407,6 +487,13 @@ class WindowsPet:
             self._size = normalize_pet_size(size)
             return
         _invoke_on_ui(lambda: self._apply_size(size))
+
+    def recenter(self) -> bool:
+        """把小羊移到工作区正中间；窗口未就绪时返回 False。"""
+        if not self.is_running:
+            return False
+        _invoke_on_ui(self._recenter_winforms)
+        return True
 
     def _start_winforms(self) -> None:
         if self._pet_form is not None:
@@ -420,13 +507,19 @@ class WindowsPet:
         self._hidden = bool(state["hidden"])
         self._stroll_enabled = bool(state["stroll_enabled"])
         self._size = normalize_pet_size(state["size"])
+        self._peek_side = normalize_peek_side(state.get("peek_side"))
+        self._peek_revealed = False
         area = _work_area(winforms)
         window = self.window_size
         default_x = area[2] - window - SCREEN_MARGIN
         default_y = area[3] - window - SCREEN_MARGIN
         x = default_x if state["x"] is None else int(state["x"])
         y = default_y if state["y"] is None else int(state["y"])
-        x, y = clamp_origin(x, y, window, window, area)
+        if self._peek_side is not None:
+            x, y = peek_origin(self._peek_side, y, window, area)
+            self._facing_left = self._peek_side == PEEK_RIGHT
+        else:
+            x, y = clamp_origin(x, y, window, window, area)
         self._bubble_form = self._build_bubble_form(winforms)
         self._pet_form = self._build_pet_form(winforms, x, y)
         self._timer = self._make_timer(winforms, REFRESH_MS, self._on_tick)
@@ -592,7 +685,7 @@ class WindowsPet:
         self._drag_tilt = max(-DRAG_TILT_MAX, min(DRAG_TILT_MAX, -velocity * DRAG_TILT_SCALE))
         next_x = int(form.Left) + int(args.X) - self._drag_origin[0]
         next_y = int(form.Top) + int(args.Y) - self._drag_origin[1]
-        next_x, next_y = clamp_origin(
+        next_x, next_y = clamp_drag_origin(
             next_x, next_y, self.window_size, self.window_size, _work_area(winforms)
         )
         form.Left = next_x
@@ -609,24 +702,39 @@ class WindowsPet:
         self._dragging = False
         self._moved = False
         self._drag_tilt = 0.0
-        self._persist_state()
         if dragged:
+            self._settle_after_drag()
             self._land_started = time.monotonic()
+            self._persist_state()
             self._refresh_bubble()
+            self._sync_bubble()
             return
+        self._persist_state()
         self._stop_walk()
         self._wake_if_sleeping()
+        if self._peek_tucked():
+            self._reveal_peek()
+            self._persist_state()
+            self._refresh_bubble()
+            self._sync_bubble()
+            return
         self._on_toggle_card()
 
     def _on_mouse_enter(self, _sender: object, _args: object) -> None:
         self._hovered = True
         self._stop_walk()
         self._wake_if_sleeping()
+        self._reveal_peek()
+        self._refresh_bubble()
+        self._sync_bubble()
 
     def _on_mouse_leave(self, _sender: object, _args: object) -> None:
         self._hovered = False
         self._last_rub_point = None
         self._rub_distance = 0.0
+        self._tuck_peek_if_idle()
+        self._refresh_bubble()
+        self._sync_bubble()
 
     def _on_tick(self, _sender: object, _args: object) -> None:
         try:
@@ -699,7 +807,8 @@ class WindowsPet:
         window = self.window_size
         canvas = drawing.Bitmap(window, window, drawing.Imaging.PixelFormat.Format32bppArgb)
         graphics = drawing.Graphics.FromImage(canvas)
-        graphics.Clear(drawing.Color.Transparent)
+        alpha = peek_hit_alpha(self._peek_side, self._peek_revealed)
+        graphics.Clear(drawing.Color.FromArgb(alpha, 0, 0, 0))
         graphics.InterpolationMode = drawing.Drawing2D.InterpolationMode.HighQualityBicubic
         graphics.SmoothingMode = drawing.Drawing2D.SmoothingMode.AntiAlias
         now = time.monotonic()
@@ -825,9 +934,14 @@ class WindowsPet:
         bottom = int(form.Top) + old_window
         next_x = center_x - new_window // 2
         next_y = bottom - new_window
-        next_x, next_y = clamp_origin(
-            next_x, next_y, new_window, new_window, _work_area(winforms)
-        )
+        area = _work_area(winforms)
+        if self._peek_side is not None:
+            if self._peek_revealed:
+                next_x, next_y = reveal_origin(self._peek_side, next_y, new_window, area)
+            else:
+                next_x, next_y = peek_origin(self._peek_side, next_y, new_window, area)
+        else:
+            next_x, next_y = clamp_origin(next_x, next_y, new_window, new_window, area)
         form.Width = new_window
         form.Height = new_window
         form.Left = next_x
@@ -847,6 +961,7 @@ class WindowsPet:
             y=y,
             stroll_enabled=self._stroll_enabled,
             size=self._size,
+            peek_side=self._peek_side,
         )
 
     def _dispose_bitmap(self, slot: str) -> None:
@@ -1028,6 +1143,8 @@ class WindowsPet:
             dragging=self._moved,
             sleeping=sleeping,
         )
+        if self._peek_tucked() and not self._moved:
+            text = None
         if text == self._last_bubble and (text is None or self._bubble_bitmap is not None):
             return
         self._last_bubble = text
@@ -1200,6 +1317,7 @@ class WindowsPet:
             and not self._dragging
             and not self._card_open
             and not self._menu_open
+            and not self._peek_tucked()
             and self._pet_form is not None
         )
 
@@ -1253,10 +1371,88 @@ class WindowsPet:
             self._current_action = ACTION_IDLE
             self._action_until = None
 
+    def _peek_tucked(self) -> bool:
+        """半探头且尚未滑出全身。"""
+        return self._peek_side is not None and not self._peek_revealed
+
+    def _place_peek(self, *, revealed: bool) -> None:
+        form = self._pet_form
+        side = self._peek_side
+        if form is None or side is None:
+            return
+        winforms, _drawing = _load_winforms()
+        area = _work_area(winforms)
+        window = self.window_size
+        y = int(form.Top)
+        if revealed:
+            x, y = reveal_origin(side, y, window, area)
+        else:
+            x, y = peek_origin(side, y, window, area)
+        # 先铺上可点击底色再移动，避免滑出途中透明像素把鼠标漏出去。
+        self._peek_revealed = revealed
+        self._facing_left = side == PEEK_RIGHT
+        self._paint_frame()
+        form.Left = x
+        form.Top = y
+        self._paint_frame()
+        self._sync_bubble()
+
+    def _recenter_winforms(self) -> None:
+        form = self._pet_form
+        if form is None:
+            return
+        if self._hidden:
+            self._apply_hidden(False)
+        self._stop_walk()
+        self._peek_side = None
+        self._peek_revealed = False
+        winforms, _drawing = _load_winforms()
+        x, y = center_origin(self.window_size, _work_area(winforms))
+        form.Left = x
+        form.Top = y
+        self._paint_frame()
+        self._refresh_bubble()
+        self._sync_bubble()
+        self._persist_state()
+
+    def _reveal_peek(self) -> None:
+        if self._peek_side is None:
+            return
+        self._place_peek(revealed=True)
+
+    def _tuck_peek_if_idle(self) -> None:
+        if self._peek_side is None:
+            return
+        if self._dragging or self._hovered or self._card_open or self._menu_open:
+            return
+        self._place_peek(revealed=False)
+
+    def _settle_after_drag(self) -> None:
+        form = self._pet_form
+        if form is None:
+            return
+        winforms, _drawing = _load_winforms()
+        area = _work_area(winforms)
+        window = self.window_size
+        side = peek_side(int(form.Left), window, area)
+        if side is None:
+            self._peek_side = None
+            self._peek_revealed = False
+            x, y = clamp_origin(int(form.Left), int(form.Top), window, window, area)
+            form.Left = x
+            form.Top = y
+            self._paint_frame()
+            return
+        self._peek_side = side
+        self._place_peek(revealed=False)
+
     def _set_menu_open(self, opened: bool) -> None:
         self._menu_open = opened
         if opened:
             self._stop_walk()
+            self._reveal_peek()
+            return
+        self._tuck_peek_if_idle()
 
     def _behavior_delay_ms(self) -> int:
         return int(random.uniform(BEHAVIOR_MIN_S, BEHAVIOR_MAX_S) * 1000)
