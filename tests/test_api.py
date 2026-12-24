@@ -42,7 +42,7 @@ def test_project_and_task_crud(client):
 
     done = client.patch(f"/api/tasks/{task['id']}", json={"status": "done"})
     assert done.json()["status"] == "done"
-    assert done.json()["completed_at"]
+    assert done.json()["completed_at"] == date.today().isoformat()
 
     undone = client.patch(f"/api/tasks/{task['id']}", json={"status": "todo"})
     assert undone.json()["status"] == "todo"

@@ -16,6 +16,8 @@ from app.session import Session, SessionError, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 LLM_LOG_KEEP = 50
+COMPLETED_DATE_LEN = 10
+UNASSIGNED_PROJECT_NAME = "无项目"
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -42,7 +44,8 @@ CREATE TABLE IF NOT EXISTS account_settings (
     llm_base_url TEXT NOT NULL DEFAULT '',
     llm_api_key TEXT NOT NULL DEFAULT '',
     llm_model TEXT NOT NULL DEFAULT '',
-    llm_supports_vision INTEGER NOT NULL DEFAULT 0
+    llm_supports_vision INTEGER NOT NULL DEFAULT 0,
+    weekly_report_prompt TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS llm_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,11 +76,13 @@ def _new_memory_conn() -> sqlite3.Connection:
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
     _ensure_account_settings_columns(conn)
+    _migrate_completed_dates(conn)
     conn.execute(
         """
         INSERT OR IGNORE INTO account_settings (
-            id, username, llm_base_url, llm_api_key, llm_model, llm_supports_vision
-        ) VALUES (1, '', '', '', '', 0)
+            id, username, llm_base_url, llm_api_key, llm_model, llm_supports_vision,
+            weekly_report_prompt
+        ) VALUES (1, '', '', '', '', 0, '')
         """
     )
 
@@ -90,6 +95,35 @@ def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE account_settings ADD COLUMN username TEXT NOT NULL DEFAULT ''"
         )
+    if "weekly_report_prompt" not in columns:
+        conn.execute(
+            "ALTER TABLE account_settings "
+            "ADD COLUMN weekly_report_prompt TEXT NOT NULL DEFAULT ''"
+        )
+
+
+def _migrate_completed_dates(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        UPDATE tasks
+        SET completed_at = substr(completed_at, 1, ?)
+        WHERE completed_at IS NOT NULL AND length(completed_at) > ?
+        """,
+        (COMPLETED_DATE_LEN, COMPLETED_DATE_LEN),
+    )
+    conn.execute(
+        """
+        UPDATE tasks
+        SET completed_at = substr(created_at, 1, ?)
+        WHERE status = 'done'
+          AND (completed_at IS NULL OR completed_at = '')
+        """,
+        (COMPLETED_DATE_LEN,),
+    )
+
+
+def completed_date_text(value: str | None) -> str:
+    return (value or "")[:COMPLETED_DATE_LEN]
 
 
 def open_account_db(account_id: str, dek: bytes, *, create: bool) -> sqlite3.Connection:
@@ -338,7 +372,7 @@ def update_task(task_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
     status = fields["status"] if fields.get("status") is not None else current["status"]
     completed_at = current["completed_at"]
     if status == "done" and current["status"] != "done":
-        completed_at = now_iso()
+        completed_at = local_today().isoformat()
     elif status == "todo":
         completed_at = None
 
@@ -413,7 +447,7 @@ def today_board(today: date | None = None) -> dict[str, Any]:
 
     for task in tasks:
         if task["status"] == "done":
-            completed = (task["completed_at"] or "")[:10]
+            completed = completed_date_text(task["completed_at"])
             if completed == day_text:
                 done_today.append(task)
             continue
@@ -517,6 +551,112 @@ def load_account_username() -> str:
     if row is None:
         return ""
     return str(row["username"] or "")
+
+
+def _normalize_dates(dates: list[str]) -> list[str]:
+    unique: list[str] = []
+    seen: set[str] = set()
+    for item in dates:
+        day = completed_date_text(str(item).strip())
+        if len(day) != COMPLETED_DATE_LEN or day in seen:
+            continue
+        seen.add(day)
+        unique.append(day)
+    return unique
+
+
+def _placeholders(count: int) -> str:
+    return ",".join("?" for _ in range(count))
+
+
+def _weekly_task_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    task = _task_from_row(row)
+    project_name = str(task.get("project_name") or "").strip()
+    task["project_name"] = project_name or UNASSIGNED_PROJECT_NAME
+    task["completed_date"] = completed_date_text(task.get("completed_at"))
+    return task
+
+
+def list_completed_dates() -> list[dict[str, Any]]:
+    sql = """
+    SELECT substr(completed_at, 1, ?) AS day, COUNT(*) AS cnt
+    FROM tasks
+    WHERE status = 'done'
+      AND completed_at IS NOT NULL
+      AND completed_at != ''
+    GROUP BY day
+    ORDER BY day DESC
+    """
+    with connect() as conn:
+        rows = conn.execute(sql, (COMPLETED_DATE_LEN,)).fetchall()
+    return [
+        {"date": str(row["day"]), "count": int(row["cnt"])}
+        for row in rows
+        if row["day"]
+    ]
+
+
+def list_completed_tasks_on_dates(dates: list[str]) -> list[dict[str, Any]]:
+    days = _normalize_dates(dates)
+    if not days:
+        return []
+    sql = (
+        TASK_SELECT
+        + " WHERE tasks.status = 'done'"
+        + " AND substr(tasks.completed_at, 1, ?) IN ("
+        + _placeholders(len(days))
+        + ")"
+        + " ORDER BY tasks.completed_at DESC, tasks.id DESC"
+    )
+    params: list[Any] = [COMPLETED_DATE_LEN, *days]
+    with connect() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [_weekly_task_from_row(row) for row in rows]
+
+
+def list_incomplete_tasks() -> list[dict[str, Any]]:
+    sql = TASK_SELECT + " WHERE tasks.status = 'todo' ORDER BY tasks.created_at DESC, tasks.id DESC"
+    with connect() as conn:
+        rows = conn.execute(sql).fetchall()
+    return [_weekly_task_from_row(row) for row in rows]
+
+
+def get_tasks_by_ids(task_ids: list[int]) -> list[dict[str, Any]]:
+    unique_ids: list[int] = []
+    seen: set[int] = set()
+    for item in task_ids:
+        task_id = int(item)
+        if task_id in seen:
+            continue
+        seen.add(task_id)
+        unique_ids.append(task_id)
+    if not unique_ids:
+        return []
+    sql = TASK_SELECT + " WHERE tasks.id IN (" + _placeholders(len(unique_ids)) + ")"
+    with connect() as conn:
+        rows = conn.execute(sql, unique_ids).fetchall()
+    found = {int(row["id"]): _weekly_task_from_row(row) for row in rows}
+    return [found[task_id] for task_id in unique_ids if task_id in found]
+
+
+def load_weekly_report_prompt() -> str:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT weekly_report_prompt FROM account_settings WHERE id = 1"
+        ).fetchone()
+    if row is None:
+        return ""
+    return str(row["weekly_report_prompt"] or "")
+
+
+def save_weekly_report_prompt(prompt: str) -> str:
+    text = str(prompt or "")
+    with connect() as conn:
+        conn.execute(
+            "UPDATE account_settings SET weekly_report_prompt = ? WHERE id = 1",
+            (text,),
+        )
+    return text
 
 
 def append_llm_log(

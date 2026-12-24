@@ -56,6 +56,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" /></svg>
           今日
         </button>
+        <button class="nav-item" data-view="weekly" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v3M17 4v3M5 9h14M6 6h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z" /></svg>
+          周报
+        </button>
         <div class="nav-label">项目</div>
         <div id="project-nav" class="project-nav"></div>
         <button class="nav-item nav-add" id="btn-new-project" type="button">
@@ -105,6 +109,7 @@
       </form>
 
       <main class="content" id="view-today"></main>
+      <main class="content hidden" id="view-weekly"></main>
       <main class="content hidden" id="view-project"></main>
       <main class="content hidden" id="view-settings"></main>
     </div>

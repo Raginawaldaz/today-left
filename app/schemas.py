@@ -252,3 +252,76 @@ class AuthStatusOut(BaseModel):
     logged_in: bool
     username: str | None = None
     has_accounts: bool
+
+
+WEEKLY_REPORT_PROMPT_MAX = 8000
+WEEKLY_REPORT_DATES_MAX = 366
+WEEKLY_REPORT_TASK_IDS_MAX = 500
+WeeklyReportMode = Literal["ai", "plain"]
+
+
+class WeeklyReportDateCount(BaseModel):
+    date: str
+    count: int
+
+
+class WeeklyReportDatesOut(BaseModel):
+    dates: list[WeeklyReportDateCount]
+    weekly_report_prompt: str
+
+
+class WeeklyReportTasksRequest(BaseModel):
+    dates: list[date] = Field(default_factory=list, max_length=WEEKLY_REPORT_DATES_MAX)
+    include_incomplete: bool = False
+
+
+class WeeklyReportTaskOut(BaseModel):
+    id: int
+    project_id: int | None
+    project_name: str
+    title: str
+    detail: str
+    priority: Priority
+    due_date: date | None = None
+    status: TaskStatus
+    completed_at: str | None = None
+    completed_date: str = ""
+
+
+class WeeklyReportTasksOut(BaseModel):
+    tasks: list[WeeklyReportTaskOut]
+    incomplete_tasks: list[WeeklyReportTaskOut] = Field(default_factory=list)
+
+
+class WeeklyReportPromptUpdate(BaseModel):
+    weekly_report_prompt: str = Field(default="", max_length=WEEKLY_REPORT_PROMPT_MAX)
+
+    @field_validator("weekly_report_prompt")
+    @classmethod
+    def prompt_ok(cls, value: str) -> str:
+        return value.strip()
+
+
+class WeeklyReportPromptOut(BaseModel):
+    weekly_report_prompt: str
+
+
+class WeeklyReportGenerateRequest(BaseModel):
+    task_ids: list[int] = Field(default_factory=list, max_length=WEEKLY_REPORT_TASK_IDS_MAX)
+    include_incomplete: bool = False
+    prompt: str = Field(default="", max_length=WEEKLY_REPORT_PROMPT_MAX)
+    mode: WeeklyReportMode
+
+    @field_validator("prompt")
+    @classmethod
+    def prompt_ok(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("task_ids")
+    @classmethod
+    def task_ids_ok(cls, value: list[int]) -> list[int]:
+        return [int(item) for item in value]
+
+
+class WeeklyReportGenerateOut(BaseModel):
+    text: str

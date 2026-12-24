@@ -15,7 +15,7 @@ from starlette.responses import JSONResponse, Response
 from app.accounts import init_store
 from app.logging_setup import get_logger, setup_logging
 from app.paths import static_dir
-from app.routers import auth, extract, projects, settings, tasks
+from app.routers import auth, extract, projects, settings, tasks, weekly_report
 from app.session import SESSION_COOKIE, SessionError, logout_session, token_matches
 
 mimetypes.add_type("application/javascript", ".js")
@@ -70,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(settings.router)
     app.include_router(extract.router)
+    app.include_router(weekly_report.router)
 
     static = static_dir()
     static.mkdir(parents=True, exist_ok=True)

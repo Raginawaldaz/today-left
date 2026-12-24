@@ -48,4 +48,9 @@ export const api = {
   extract: (payload, signal) => request("/api/extract", { method: "POST", body: JSON.stringify(payload), signal }),
   extractForm: (form, signal) => request("/api/extract", { method: "POST", body: form, signal }),
   importDraft: (payload) => request("/api/import", { method: "POST", body: JSON.stringify(payload) }),
+  weeklyReportDates: () => request("/api/weekly-report/dates"),
+  weeklyReportTasks: (payload) => request("/api/weekly-report/tasks", { method: "POST", body: JSON.stringify(payload) }),
+  saveWeeklyReportPrompt: (payload) => request("/api/weekly-report/prompt", { method: "PUT", body: JSON.stringify(payload) }),
+  generateWeeklyReport: (payload, signal) =>
+    request("/api/weekly-report/generate", { method: "POST", body: JSON.stringify(payload), signal }),
 };
