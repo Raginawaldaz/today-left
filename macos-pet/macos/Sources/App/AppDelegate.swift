@@ -315,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupBubbleWindow() {
-        bubbleWindow = ClickThroughWindow(contentRect: NSRect(x: 0, y: 0, width: 220, height: 34), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        bubbleWindow = ClickThroughWindow(contentRect: NSRect(x: 0, y: 0, width: 256, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         bubbleWindow.isOpaque = false
         bubbleWindow.backgroundColor = .clear
         bubbleWindow.hasShadow = false
@@ -326,22 +326,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncBubbleWindow() {
-        guard let bubbleWindow, let petWindow else { return }
-        if state.petHiddenInMenuBar || !petWindow.isVisible || state.statusBubbleText == nil || state.orbitalMenuOpen {
-            bubbleWindow.orderOut(nil); return
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let bubbleWindow = self.bubbleWindow, let petWindow = self.petWindow else { return }
+            let rawText = self.state.statusBubbleText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if self.state.petHiddenInMenuBar || !petWindow.isVisible || rawText.isEmpty || self.state.orbitalMenuOpen || self.state.isCardOpen {
+                bubbleWindow.orderOut(nil)
+                return
+            }
+            let bw = bubbleWindow.frame.width
+            let bh = bubbleWindow.frame.height
+            let pf = petWindow.frame
+            let vis = petWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            let x = min(max(pf.midX - bw / 2, vis.minX + 6), vis.maxX - bw - 6)
+            var y = pf.maxY - 6
+            if y + bh > vis.maxY - 4 { y = max(vis.minY + 4, pf.minY - bh + 4) }
+            bubbleWindow.setFrameOrigin(NSPoint(x: x, y: y))
+            bubbleWindow.orderFrontRegardless()
         }
-        let bw = bubbleWindow.frame.width; let bh = bubbleWindow.frame.height
-        let pf = petWindow.frame
-        let vis = petWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        let x = min(max(pf.midX - bw / 2, vis.minX + 6), vis.maxX - bw - 6)
-        var y = pf.maxY + 2
-        if y + bh > vis.maxY - 4 { y = max(vis.minY + 4, pf.minY - bh - 2) }
-        bubbleWindow.setFrameOrigin(NSPoint(x: x, y: y))
-        bubbleWindow.orderFrontRegardless()
     }
 
     private func setupOrbitalPanel() {
-        orbitalPanel = BoardPanel(contentRect: NSRect(x: 0, y: 0, width: 244, height: 118), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let initial = OrbitalPlacement.topArc.panelSize
+        orbitalPanel = BoardPanel(contentRect: NSRect(origin: .zero, size: initial), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         orbitalPanel.isOpaque = false
         orbitalPanel.backgroundColor = .clear
         orbitalPanel.hasShadow = false
@@ -353,12 +359,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func positionOrbitalAroundPet() {
         let vis = petWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let pf = petWindow.frame
-        let ow = orbitalPanel.frame.width; let oh = orbitalPanel.frame.height
-        let hasSpaceAbove = (pf.maxY + oh - 16) <= vis.maxY
-        state.orbitalFlipDown = !hasSpaceAbove
-        let x = min(max(pf.midX - ow / 2, vis.minX + 8), vis.maxX - ow - 8)
-        let y = hasSpaceAbove ? (pf.maxY - 18) : max(vis.minY + 8, pf.minY - oh + 18)
-        orbitalPanel.setFrameOrigin(NSPoint(x: x, y: y))
+        let topArcW = OrbitalPlacement.topArc.panelSize.width
+        let topArcH = OrbitalPlacement.topArc.panelSize.height
+
+        let nearRight = (pf.midX + topArcW / 2) > (vis.maxX - 6)
+        let nearLeft = (pf.midX - topArcW / 2) < (vis.minX + 6)
+        let hasSpaceAbove = (pf.maxY + topArcH - 18) <= vis.maxY
+
+        let placement: OrbitalPlacement
+        if nearRight {
+            placement = .leftHug
+        } else if nearLeft {
+            placement = .rightHug
+        } else if hasSpaceAbove {
+            placement = .topArc
+        } else {
+            placement = .bottomArc
+        }
+
+        state.orbitalPlacement = placement
+        let sz = placement.panelSize
+        var origin: NSPoint
+
+        switch placement {
+        case .topArc:
+            origin = NSPoint(x: pf.midX - sz.width / 2, y: pf.maxY - 22)
+        case .bottomArc:
+            origin = NSPoint(x: pf.midX - sz.width / 2, y: pf.minY - sz.height + 22)
+        case .leftHug:
+            let y = min(max(pf.midY - sz.height / 2, vis.minY + 6), vis.maxY - sz.height - 6)
+            origin = NSPoint(x: max(vis.minX + 6, pf.minX - sz.width + 10), y: y)
+        case .rightHug:
+            let y = min(max(pf.midY - sz.height / 2, vis.minY + 6), vis.maxY - sz.height - 6)
+            origin = NSPoint(x: min(vis.maxX - sz.width - 6, pf.maxX - 10), y: y)
+        }
+
+        orbitalPanel.setFrame(NSRect(origin: origin, size: sz), display: true)
     }
 
     private func closeOrbitalMenu() {
@@ -445,7 +481,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ))
     }
 
-    private func closeBoard() { boardPanel.orderOut(nil); state.isCardOpen = false }
+    private func closeBoard() {
+        boardPanel.orderOut(nil)
+        state.isCardOpen = false
+        syncBubbleWindow()
+    }
 
     private func positionBoardHuggingPet(for mode: PetCardMode) {
         let size = mode.size
@@ -472,6 +512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let resolved = state.usesMainApp ? PetCardMode.today : mode
         state.activeCardMode = resolved
         state.isCardOpen = true
+        syncBubbleWindow()
         state.refreshAll()
         if resolved == .weekly { state.loadWeekly(preset: "this-week", includeIncomplete: false) }
         if resolved == .settings { state.refreshDetectedAgents() }

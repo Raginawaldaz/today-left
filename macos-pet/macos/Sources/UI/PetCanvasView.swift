@@ -30,19 +30,11 @@ struct PetSpriteView: View {
             let finalTilt = state.isDraggingPet ? state.dragTiltDegrees : motion.tiltDeg
 
             ZStack(alignment: .bottom) {
-                if action == .sleep {
-                    Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: s * 0.78, height: s * 0.17)
-                        .shadow(color: .black.opacity(0.10), radius: 4, y: 2)
-                        .offset(y: -4)
-                } else {
-                    Ellipse()
-                        .fill(Color.black.opacity(state.isDraggingPet ? 0.05 : 0.15))
-                        .frame(width: max(s * 0.36, s * 0.60 + finalOffsetY * 0.5), height: max(6, s * 0.085))
-                        .blur(radius: 2.5)
-                        .offset(y: -4)
-                }
+                Ellipse()
+                    .fill(Color.black.opacity(state.isDraggingPet ? 0.05 : 0.14))
+                    .frame(width: max(s * 0.36, s * 0.58 + finalOffsetY * 0.5), height: max(6, s * 0.08))
+                    .blur(radius: 2.5)
+                    .offset(y: -4)
 
                 if let img = SpriteLoader.image(named: "sheep_\(motion.spriteName)") {
                     Image(nsImage: img)
