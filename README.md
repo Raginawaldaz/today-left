@@ -32,7 +32,7 @@ python -m venv venv
 
 然后访问 `http://127.0.0.1:8000`。
 
-源码运行时，数据库和配置写在项目里的 `data/`。
+源码运行和打包后的 exe 都把数据库、配置和日志写在项目里的 `data/`。路径按代码所在目录计算，不绑定某一台电脑的盘符。
 
 ## 使用
 
@@ -68,15 +68,13 @@ API Key 存在本机配置文件中，不会显示在页面上。修改接口地
 .\build.bat
 ```
 
-脚本会安装开发依赖、运行测试，然后用 PyInstaller 生成：
+脚本会安装开发依赖、运行测试，然后用 PyInstaller 生成单个文件：
 
-`dist\today-left\today-left.exe`
+`dist\today-left.exe`
 
-把整个 `dist\today-left` 文件夹压缩后即可分发。打包后的数据和配置在：
+可以把这个 exe 复制到桌面后双击运行。程序会记住项目里的 `data/`，即使 exe 不在项目目录中，也会继续读写同一份数据。
 
-`%LOCALAPPDATA%\today-left\`
-
-重新打包或升级不会清掉这些文件。
+第一次使用时，先在项目内运行一次源码或 `dist\today-left.exe`，再把 exe 放到桌面。重新打包或升级不会清掉 `data/` 里的文件。
 
 ## 测试
 
