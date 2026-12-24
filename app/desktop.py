@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ctypes
 import socket
+import sys
 import threading
 import time
 import urllib.error
@@ -20,6 +22,9 @@ from app.paths import icon_path
 from app.tray import TrayIcon
 
 WEEKLY_EXPORT_SUFFIX = ".txt"
+WINDOWS_PLATFORM = "win32"
+APP_USER_MODEL_ID = "today-left"
+APP_USER_MODEL_ID_OK = 0
 
 
 def find_free_port() -> int:
@@ -235,8 +240,26 @@ def _stop_tray(tray: TrayIcon) -> None:
         get_logger().exception("desktop_tray_stop_failed")
 
 
+def set_windows_app_user_model_id() -> None:
+    """让 Windows 任务栏使用本应用图标，而不是 python.exe。"""
+    if sys.platform != WINDOWS_PLATFORM:
+        return
+    try:
+        result = int(
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                APP_USER_MODEL_ID
+            )
+        )
+    except (AttributeError, OSError, ValueError):
+        get_logger().exception("desktop_app_id_failed")
+        return
+    if result != APP_USER_MODEL_ID_OK:
+        get_logger().error("desktop_app_id_failed hr=%s", result)
+
+
 def run_desktop(port: int = 0, debug: bool = False) -> None:
     setup_logging(debug=debug)
+    set_windows_app_user_model_id()
     chosen = port or find_free_port()
     server = start_server(chosen)
     try:

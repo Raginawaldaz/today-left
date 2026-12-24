@@ -5,9 +5,11 @@ from pathlib import Path
 import pytest
 
 from app.desktop import (
+    APP_USER_MODEL_ID,
     DesktopApi,
     find_free_port,
     is_safe_weekly_export_filename,
+    set_windows_app_user_model_id,
     write_weekly_report_file,
 )
 from app.paths import is_frozen, static_dir
@@ -19,6 +21,67 @@ REPORT_TEXT = "本周完成事项"
 def test_static_dir_exists():
     assert (static_dir() / "index.html").exists()
     assert is_frozen() is False
+
+
+def test_brand_mark_uses_sheep_png() -> None:
+    brand = static_dir() / "brand.png"
+    index_html = (static_dir() / "index.html").read_text(encoding="utf-8")
+    style_css = (static_dir() / "css" / "style.css").read_text(encoding="utf-8")
+    assert brand.is_file()
+    assert brand.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert 'href="/static/brand.png"' in index_html
+    assert 'url("/static/brand.png")' in style_css
+
+
+def test_set_windows_app_user_model_id_skips_other_platforms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = {"set": False}
+
+    def boom(_app_id: str) -> int:
+        called["set"] = True
+        return 0
+
+    monkeypatch.setattr("app.desktop.sys.platform", "linux")
+    monkeypatch.setattr(
+        "app.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
+        boom,
+        raising=False,
+    )
+    set_windows_app_user_model_id()
+    assert called["set"] is False
+
+
+def test_set_windows_app_user_model_id_sets_today_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called: dict[str, str] = {}
+
+    def fake_set(app_id: str) -> int:
+        called["id"] = app_id
+        return 0
+
+    monkeypatch.setattr("app.desktop.sys.platform", "win32")
+    monkeypatch.setattr(
+        "app.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
+        fake_set,
+    )
+    set_windows_app_user_model_id()
+    assert called["id"] == APP_USER_MODEL_ID
+
+
+def test_set_windows_app_user_model_id_logs_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_set(_app_id: str) -> int:
+        return 1
+
+    monkeypatch.setattr("app.desktop.sys.platform", "win32")
+    monkeypatch.setattr(
+        "app.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
+        fake_set,
+    )
+    set_windows_app_user_model_id()
 
 
 def test_find_free_port():
