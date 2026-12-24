@@ -4,22 +4,27 @@ from __future__ import annotations
 
 import mimetypes
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from app import db
+from app.accounts import init_store
 from app.paths import static_dir
-from app.routers import extract, projects, settings, tasks
+from app.routers import auth, extract, projects, settings, tasks
+from app.session import SESSION_COOKIE, SessionError, logout_session, token_matches
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
 API_HEADER = "X-Today-Left"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
+PUBLIC_API_PATHS = {
+    "/api/auth/status",
+    "/api/auth/register",
+    "/api/auth/login",
+}
 
 
 class LocalGuardMiddleware(BaseHTTPMiddleware):
@@ -30,13 +35,24 @@ class LocalGuardMiddleware(BaseHTTPMiddleware):
         if request.url.path.startswith("/api/"):
             if request.headers.get(API_HEADER) != "1":
                 return JSONResponse({"detail": "缺少本机请求标记"}, status_code=403)
+            if request.url.path not in PUBLIC_API_PATHS:
+                token = request.cookies.get(SESSION_COOKIE)
+                if not token_matches(token):
+                    return JSONResponse({"detail": "请先登录"}, status_code=401)
         return await call_next(request)
 
 
 def create_app() -> FastAPI:
-    db.init_db()
+    logout_session()
+    init_store()
     app = FastAPI(title="today-left", docs_url=None, redoc_url=None)
     app.add_middleware(LocalGuardMiddleware)
+
+    @app.exception_handler(SessionError)
+    async def handle_session_error(_request: Request, exc: SessionError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc) or "请先登录"}, status_code=401)
+
+    app.include_router(auth.router)
     app.include_router(projects.router)
     app.include_router(tasks.router)
     app.include_router(settings.router)

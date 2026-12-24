@@ -3,12 +3,13 @@
 from PyInstaller.utils.hooks import collect_all
 
 webview_datas, webview_binaries, webview_hidden = collect_all("webview")
+crypto_datas, crypto_binaries, crypto_hidden = collect_all("cryptography")
 
 a = Analysis(
     ["run.py"],
     pathex=[],
-    binaries=webview_binaries,
-    datas=[("app/static", "static"), *webview_datas],
+    binaries=webview_binaries + crypto_binaries,
+    datas=[("app/static", "static"), *webview_datas, *crypto_datas],
     hiddenimports=[
         "uvicorn.logging",
         "uvicorn.loops",
@@ -23,6 +24,7 @@ a = Analysis(
         "app.main",
         "app.desktop",
         *webview_hidden,
+        *crypto_hidden,
     ],
     hookspath=[],
     hooksconfig={},

@@ -9,14 +9,23 @@ async function request(path, options = {}) {
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/api/auth/")) {
+      window.dispatchEvent(new Event("today-left:unauthorized"));
+    }
     const detail = data.detail;
-    const message = typeof detail === "string" ? detail : "请求失败";
+    let message = "请求失败";
+    if (typeof detail === "string") message = detail;
+    else if (Array.isArray(detail) && detail[0] && detail[0].msg) message = detail[0].msg;
     throw new Error(message);
   }
   return data;
 }
 
 export const api = {
+  authStatus: () => request("/api/auth/status"),
+  register: (payload) => request("/api/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  login: (payload) => request("/api/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  logout: () => request("/api/auth/logout", { method: "POST" }),
   today: () => request("/api/today"),
   projects: (includeArchived = false) =>
     request(`/api/projects?include_archived=${includeArchived ? "true" : "false"}`),

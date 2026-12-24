@@ -218,3 +218,37 @@ class ExtractRequest(BaseModel):
 
 class ImportRequest(BaseModel):
     projects: list[ExtractProject]
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=8, max_length=128)
+    password_confirm: str = Field(min_length=8, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def username_ok(cls, value: str) -> str:
+        return _strip_required(value, "用户名")
+
+    @field_validator("password", "password_confirm")
+    @classmethod
+    def password_ok(cls, value: str) -> str:
+        if len(value) < 8 or len(value) > 128:
+            raise ValueError("密码长度须为 8 到 128 个字符")
+        return value
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("username")
+    @classmethod
+    def username_ok(cls, value: str) -> str:
+        return _strip_required(value, "用户名")
+
+
+class AuthStatusOut(BaseModel):
+    logged_in: bool
+    username: str | None = None
+    has_accounts: bool

@@ -1,0 +1,88 @@
+"""当前登录会话：只保存在进程内存中。"""
+
+from __future__ import annotations
+
+import secrets
+import sqlite3
+import threading
+from dataclasses import dataclass, field
+
+from app.crypto import wipe_bytes
+
+SESSION_COOKIE = "today_left_session"
+
+
+class SessionError(Exception):
+    """当前没有有效登录会话。"""
+
+
+@dataclass
+class Session:
+    account_id: str
+    username: str
+    token: str
+    dek: bytearray
+    conn: sqlite3.Connection
+    lock: threading.RLock = field(default_factory=threading.RLock)
+
+
+_current: Session | None = None
+_guard = threading.RLock()
+
+
+def current_session() -> Session | None:
+    with _guard:
+        return _current
+
+
+def require_session() -> Session:
+    session = current_session()
+    if session is None:
+        raise SessionError("请先登录")
+    return session
+
+
+def is_logged_in() -> bool:
+    return current_session() is not None
+
+
+def token_matches(token: str | None) -> bool:
+    session = current_session()
+    if session is None or not token:
+        return False
+    return secrets.compare_digest(session.token, token)
+
+
+def start_session(account_id: str, username: str, dek: bytes, conn: sqlite3.Connection) -> Session:
+    global _current
+    with _guard:
+        _close_locked()
+        session = Session(
+            account_id=account_id,
+            username=username,
+            token=secrets.token_urlsafe(32),
+            dek=bytearray(dek),
+            conn=conn,
+        )
+        _current = session
+        return session
+
+
+def logout_session() -> None:
+    with _guard:
+        _close_locked()
+
+
+def _close_locked() -> None:
+    global _current
+    session = _current
+    _current = None
+    if session is None:
+        return
+    with session.lock:
+        try:
+            session.conn.close()
+        except sqlite3.Error:
+            pass
+        wipe_bytes(session.dek)
+        session.token = ""

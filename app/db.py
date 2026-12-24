@@ -1,16 +1,51 @@
-"""SQLite 建表与读写。"""
+"""SQLite 建表与读写。登录后使用内存库，写入后加密落盘。"""
 
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any, Iterator
 
-from app.paths import db_path
+from app.crypto import CryptoError, decrypt_bytes, encrypt_bytes
+from app.paths import vault_path
 from app.schemas import Priority, TaskStatus
+from app.session import Session, SessionError, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    priority TEXT NOT NULL DEFAULT 'medium',
+    due_date TEXT,
+    status TEXT NOT NULL DEFAULT 'todo',
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS account_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    llm_base_url TEXT NOT NULL DEFAULT '',
+    llm_api_key TEXT NOT NULL DEFAULT '',
+    llm_model TEXT NOT NULL DEFAULT '',
+    llm_supports_vision INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO account_settings (
+    id, llm_base_url, llm_api_key, llm_model, llm_supports_vision
+) VALUES (1, '', '', '', 0);
+"""
 
 
 def now_iso() -> str:
@@ -21,45 +56,83 @@ def local_today() -> date:
     return date.today()
 
 
-@contextmanager
-def connect() -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(db_path())
+def _new_memory_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield conn
+    return conn
+
+
+def init_schema(conn: sqlite3.Connection) -> None:
+    conn.executescript(SCHEMA_SQL)
+
+
+def open_account_db(account_id: str, dek: bytes, *, create: bool) -> sqlite3.Connection:
+    conn = _new_memory_conn()
+    if create:
+        init_schema(conn)
         conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
+        return conn
+    path = vault_path(account_id)
+    try:
+        vault = path.read_bytes()
+    except OSError as exc:
         conn.close()
+        raise SessionError("无法打开该账户的数据") from exc
+    try:
+        snapshot = decrypt_bytes(dek, vault)
+        conn.deserialize(snapshot)
+    except (CryptoError, sqlite3.Error) as exc:
+        conn.close()
+        raise SessionError("无法打开该账户的数据") from exc
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    init_schema(conn)
+    conn.commit()
+    return conn
+
+
+def _replace_with_retry(tmp: Path, path: Path) -> None:
+    last_error: OSError | None = None
+    for _ in range(8):
+        try:
+            tmp.replace(path)
+            return
+        except OSError as exc:
+            last_error = exc
+            time.sleep(0.05)
+    assert last_error is not None
+    raise last_error
+
+
+def persist_session(session: Session) -> None:
+    snapshot = session.conn.serialize()
+    encrypted = encrypt_bytes(bytes(session.dek), snapshot)
+    path = vault_path(session.account_id)
+    tmp = path.with_suffix(".bin.tmp")
+    tmp.write_bytes(encrypted)
+    _replace_with_retry(tmp, path)
+
+
+@contextmanager
+def connect() -> Iterator[sqlite3.Connection]:
+    session = require_session()
+    with session.lock:
+        conn = session.conn
+        before = conn.total_changes
+        try:
+            yield conn
+            conn.commit()
+            if conn.total_changes != before:
+                persist_session(session)
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def init_db() -> None:
-    with connect() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS projects (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                summary TEXT NOT NULL DEFAULT '',
-                archived INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
-                title TEXT NOT NULL,
-                detail TEXT NOT NULL DEFAULT '',
-                priority TEXT NOT NULL DEFAULT 'medium',
-                due_date TEXT,
-                status TEXT NOT NULL DEFAULT 'todo',
-                created_at TEXT NOT NULL,
-                completed_at TEXT
-            );
-            """
-        )
+    """兼容旧入口：账户库在登录后打开，这里不再创建全局数据库。"""
+    return None
 
 
 def _project_from_row(row: sqlite3.Row, open_count: int = 0) -> dict[str, Any]:

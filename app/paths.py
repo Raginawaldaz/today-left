@@ -96,13 +96,30 @@ def data_dir() -> Path:
 
 
 def db_path() -> Path:
-    """返回 SQLite 数据库文件路径。"""
+    """返回旧版未加密 SQLite 路径。运行时不再读写该文件。"""
     return data_dir() / "today-left.db"
 
 
 def config_path() -> Path:
-    """返回本机配置文件路径。"""
+    """返回旧版未加密配置路径。运行时不再读写该文件。"""
     return data_dir() / "config.json"
+
+
+def accounts_path() -> Path:
+    """返回本机账户表路径。"""
+    return data_dir() / "accounts.json"
+
+
+def vaults_dir() -> Path:
+    """返回各账户加密保险库目录。"""
+    path = data_dir() / "vaults"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def vault_path(account_id: str) -> Path:
+    """返回指定账户的加密保险库路径。"""
+    return vaults_dir() / f"{account_id}.bin"
 
 
 def log_path() -> Path:

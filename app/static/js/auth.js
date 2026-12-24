@@ -1,0 +1,66 @@
+import { api } from "./api.js";
+import { $ } from "./ui.js";
+
+let mode = "login";
+
+function setMode(next) {
+  mode = next;
+  const registering = mode === "register";
+  $("auth-title").textContent = registering ? "注册账户" : "登录";
+  $("auth-submit").textContent = registering ? "注册并进入" : "登录";
+  $("auth-tab-login").classList.toggle("is-active", !registering);
+  $("auth-tab-register").classList.toggle("is-active", registering);
+  $("auth-confirm-wrap").classList.toggle("hidden", !registering);
+  $("auth-password").autocomplete = registering ? "new-password" : "current-password";
+  $("auth-error").classList.add("hidden");
+}
+
+function showError(message) {
+  const node = $("auth-error");
+  node.textContent = message;
+  node.classList.remove("hidden");
+}
+
+export function showAuthScreen(hasAccounts) {
+  $("auth-screen").classList.remove("hidden");
+  $("app").classList.add("hidden");
+  $("auth-username").value = "";
+  $("auth-password").value = "";
+  $("auth-confirm").value = "";
+  setMode(hasAccounts ? "login" : "register");
+  $("auth-username").focus();
+}
+
+export function hideAuthScreen(username) {
+  $("auth-screen").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("account-name").textContent = username || "";
+}
+
+export function bindAuth(onSuccess) {
+  $("auth-tab-login").addEventListener("click", () => setMode("login"));
+  $("auth-tab-register").addEventListener("click", () => setMode("register"));
+  $("auth-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const username = $("auth-username").value.trim();
+    const password = $("auth-password").value;
+    const passwordConfirm = $("auth-confirm").value;
+    if (!username || !password) {
+      showError("请填写用户名和密码");
+      return;
+    }
+    try {
+      const result = mode === "register"
+        ? await api.register({
+          username,
+          password,
+          password_confirm: passwordConfirm,
+        })
+        : await api.login({ username, password });
+      hideAuthScreen(result.username);
+      await onSuccess(result);
+    } catch (error) {
+      showError(error.message || "登录失败");
+    }
+  });
+}

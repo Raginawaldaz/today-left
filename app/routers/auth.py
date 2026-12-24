@@ -1,0 +1,99 @@
+"""注册、登录、退出与会话状态。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Response
+
+from app import db
+from app.accounts import AccountError, authenticate, has_accounts, register_account
+from app.schemas import AuthStatusOut, LoginRequest, RegisterRequest
+from app.session import (
+    SESSION_COOKIE,
+    SessionError,
+    current_session,
+    logout_session,
+    start_session,
+)
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _status_payload() -> dict:
+    session = current_session()
+    if session is None:
+        return {"logged_in": False, "username": None, "has_accounts": has_accounts()}
+    return {"logged_in": True, "username": session.username, "has_accounts": True}
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        httponly=True,
+        samesite="strict",
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(SESSION_COOKIE, path="/")
+
+
+def _begin_session(account: dict, dek: bytes, *, create: bool) -> None:
+    conn = db.open_account_db(str(account["id"]), dek, create=create)
+    session = start_session(str(account["id"]), str(account["username"]), dek, conn)
+    if not create:
+        return
+    try:
+        with session.lock:
+            db.persist_session(session)
+    except OSError:
+        logout_session()
+        raise
+
+
+@router.get("/status", response_model=AuthStatusOut)
+def auth_status() -> dict:
+    return _status_payload()
+
+
+@router.post("/register", response_model=AuthStatusOut)
+def register(payload: RegisterRequest, response: Response) -> dict:
+    if payload.password != payload.password_confirm:
+        raise HTTPException(status_code=422, detail="两次输入的密码不一致")
+    try:
+        account, dek = register_account(payload.username, payload.password)
+        _begin_session(account, dek, create=True)
+    except AccountError as exc:
+        status = 409 if str(exc) == "用户名已存在" else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    except SessionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    session = current_session()
+    assert session is not None
+    _set_session_cookie(response, session.token)
+    return _status_payload()
+
+
+@router.post("/login", response_model=AuthStatusOut)
+def login(payload: LoginRequest, response: Response) -> dict:
+    try:
+        account, dek = authenticate(payload.username, payload.password)
+        _begin_session(account, dek, create=False)
+    except AccountError as exc:
+        detail = str(exc)
+        status = 400 if detail == "无法打开该账户的数据" else 401
+        raise HTTPException(status_code=status, detail=detail) from exc
+    except SessionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    session = current_session()
+    assert session is not None
+    _set_session_cookie(response, session.token)
+    return _status_payload()
+
+
+@router.post("/logout", response_model=AuthStatusOut)
+def logout(response: Response) -> dict:
+    logout_session()
+    _clear_session_cookie(response)
+    return _status_payload()

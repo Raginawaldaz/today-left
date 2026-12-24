@@ -1,4 +1,6 @@
 import { $, showToast } from "./ui.js";
+import { api } from "./api.js";
+import { bindAuth, hideAuthScreen, showAuthScreen } from "./auth.js";
 import { loadToday, quickAdd, removeTask, toggleTask } from "./today.js";
 import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage } from "./projects.js";
 import { closeDrawer } from "./drawer.js";
@@ -8,8 +10,10 @@ import { openSmartDrawer } from "./smart.js";
 const state = {
   view: "today",
   projectId: null,
+  loggedIn: false,
 };
 let refreshSeq = 0;
+let bound = false;
 
 function setActiveNav() {
   document.querySelectorAll(".nav-item").forEach((node) => node.classList.remove("is-active"));
@@ -43,6 +47,7 @@ const handlers = {
 };
 
 async function refresh() {
+  if (!state.loggedIn) return;
   const seq = ++refreshSeq;
   try {
     handlers.defaultProjectId = state.view === "project" ? state.projectId : null;
@@ -90,6 +95,34 @@ function closeSidebar() {
   $("sidebar-backdrop").classList.add("hidden");
 }
 
+function clearWorkspace() {
+  $("project-nav").replaceChildren();
+  $("view-today").replaceChildren();
+  $("view-project").replaceChildren();
+  $("view-settings").replaceChildren();
+}
+
+async function enterApp(status) {
+  state.loggedIn = true;
+  state.view = "today";
+  state.projectId = null;
+  hideAuthScreen(status.username);
+  showView("today");
+  if (!bound) {
+    bind();
+    bound = true;
+  }
+  await refresh();
+}
+
+async function leaveApp(hasAccounts = true) {
+  state.loggedIn = false;
+  closeDrawer();
+  closeSidebar();
+  clearWorkspace();
+  showAuthScreen(hasAccounts);
+}
+
 function bind() {
   document.querySelector('[data-view="today"]').addEventListener("click", openToday);
   document.querySelector('[data-view="settings"]').addEventListener("click", openSettings);
@@ -102,6 +135,15 @@ function bind() {
   $("btn-new-project").addEventListener("click", () => openProjectEditor(null, handlers));
   $("btn-new-task").addEventListener("click", () => openTaskEditor(null, handlers));
   $("btn-smart").addEventListener("click", () => openSmartDrawer(handlers));
+  $("btn-logout").addEventListener("click", async () => {
+    try {
+      await api.logout();
+    } catch (error) {
+      showToast(error.message || "退出失败");
+    }
+    const status = await api.authStatus().catch(() => ({ has_accounts: true }));
+    await leaveApp(Boolean(status.has_accounts));
+  });
 
   $("quick-add").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -110,7 +152,6 @@ function bind() {
     if (!title) return;
     try {
       if (state.view === "project" && state.projectId) {
-        const { api } = await import("./api.js");
         await api.createTask({ title, project_id: state.projectId, priority: "medium" });
       } else {
         await quickAdd(title);
@@ -142,5 +183,24 @@ function bind() {
   });
 }
 
-bind();
-refresh();
+async function boot() {
+  bindAuth(enterApp);
+  window.addEventListener("today-left:unauthorized", async () => {
+    if (!state.loggedIn) return;
+    const status = await api.authStatus().catch(() => ({ has_accounts: true }));
+    await leaveApp(Boolean(status.has_accounts));
+  });
+  try {
+    const status = await api.authStatus();
+    if (status.logged_in) {
+      await enterApp(status);
+      return;
+    }
+    showAuthScreen(Boolean(status.has_accounts));
+  } catch (error) {
+    showAuthScreen(true);
+    showToast(error.message || "无法检查登录状态");
+  }
+}
+
+boot();
