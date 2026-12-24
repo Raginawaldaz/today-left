@@ -47,12 +47,15 @@ def _clear_session_cookie(response: Response) -> None:
 
 def _begin_session(account: dict, dek: bytes, username: str, *, create: bool) -> None:
     conn = db.open_account_db(str(account["id"]), dek, create=create)
-    session = start_session(str(account["id"]), username, dek, conn)
     try:
-        db.save_account_username(username)
-        with session.lock:
-            db.persist_session(session)
-    except OSError:
+        session = start_session(str(account["id"]), username, dek, conn)
+        stored = db.load_account_username()
+        if stored:
+            session.username = stored
+        else:
+            db.save_account_username(username)
+            session.username = username
+    except Exception:
         logout_session()
         raise
 

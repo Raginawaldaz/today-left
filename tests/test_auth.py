@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 
@@ -136,3 +137,85 @@ def test_wrong_password_cannot_open_vault(raw_client):
     vault = vault_path(account_id).read_bytes()
     with pytest.raises(CryptoError):
         decrypt_bytes(b"0" * 32, vault, account_id)
+
+
+def test_login_keeps_registered_username_casing(raw_client):
+    created = _register(raw_client, "Reynolds")
+    assert created.status_code == 200
+    assert created.json()["username"] == "Reynolds"
+    raw_client.post("/api/auth/logout")
+    login = raw_client.post(
+        "/api/auth/login",
+        json={"username": "reynolds", "password": PASSWORD},
+    )
+    assert login.status_code == 200
+    assert login.json()["username"] == "Reynolds"
+    status = raw_client.get("/api/auth/status")
+    assert status.status_code == 200
+    assert status.json()["username"] == "Reynolds"
+
+
+def _count_persist_session(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    from app import db
+
+    calls: list[int] = []
+    real_persist = db.persist_session
+
+    def spy_persist(session: object) -> None:
+        calls.append(1)
+        real_persist(session)
+
+    monkeypatch.setattr(db, "persist_session", spy_persist)
+    return calls
+
+
+def test_login_does_not_rewrite_existing_username(
+    raw_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _register(raw_client, "alice").status_code == 200
+    raw_client.post("/api/auth/logout")
+    calls = _count_persist_session(monkeypatch)
+    login = raw_client.post(
+        "/api/auth/login",
+        json={"username": "alice", "password": PASSWORD},
+    )
+    assert login.status_code == 200
+    assert calls == []
+
+
+def test_register_persists_vault_once(
+    raw_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _count_persist_session(monkeypatch)
+    created = _register(raw_client, "alice")
+    assert created.status_code == 200
+    assert calls == [1]
+    account_id = json.loads(accounts_path().read_text(encoding="utf-8"))["accounts"][0][
+        "id"
+    ]
+    assert vault_path(account_id).exists()
+
+
+def test_begin_session_logs_out_when_username_save_fails(
+    raw_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _register(raw_client, "alice").status_code == 200
+    raw_client.post("/api/auth/logout")
+
+    def empty_username() -> str:
+        return ""
+
+    def boom(_username: str) -> None:
+        raise sqlite3.Error("boom")
+
+    monkeypatch.setattr("app.db.load_account_username", empty_username)
+    monkeypatch.setattr("app.db.save_account_username", boom)
+    with pytest.raises(sqlite3.Error):
+        raw_client.post(
+            "/api/auth/login",
+            json={"username": "alice", "password": PASSWORD},
+        )
+    assert raw_client.get("/api/today").status_code == 401
+    status = raw_client.get("/api/auth/status")
+    assert status.status_code == 200
+    assert status.json()["logged_in"] is False

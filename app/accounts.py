@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from app.crypto import (
+    SCRYPT_DKLEN,
     SCRYPT_N,
     WRAP_DEK_VERSION,
     WRAP_DEK_VERSION_LEGACY,
@@ -34,8 +35,7 @@ USERNAME_MAX = 32
 PASSWORD_MIN = 8
 PASSWORD_MAX = 128
 DUMMY_SALT = b"today-left-dummy"
-DUMMY_HASH_PASSWORD = "today-left-dummy-password"
-DUMMY_HASH = hash_password(DUMMY_HASH_PASSWORD, DUMMY_SALT)
+DUMMY_HASH = bytes(SCRYPT_DKLEN)
 
 
 class AccountError(Exception):

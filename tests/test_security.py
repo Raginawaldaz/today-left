@@ -32,7 +32,7 @@ from app.crypto import (
     wrap_dek,
 )
 from app.db import LLM_LOG_KEEP, append_llm_log, init_schema, list_llm_logs
-from app.logging_setup import LOG_BACKUP_COUNT, LOG_MAX_BYTES, setup_logging
+from app.logging_setup import LOG_BACKUP_COUNT, LOG_MAX_BYTES, redact_text, setup_logging
 from app.paths import accounts_path, log_path, vault_path
 from app.services import llm
 
@@ -133,6 +133,56 @@ def _write_legacy_account(
     return account_id, dek
 
 
+def test_redact_text_keeps_python_traceback_tokens() -> None:
+    sample = (
+        'File "D:\\\\today-left\\\\app\\\\crypto.py", line 12, in hash_password\n'
+        "json.loads\n"
+        "sqlite3.OperationalError\n"
+        "app.main\n"
+        "logging_setup.py"
+    )
+    redacted = redact_text(sample, debug=False)
+    assert "crypto.py" in redacted
+    assert "json.loads" in redacted
+    assert "sqlite3.OperationalError" in redacted
+    assert "app.main" in redacted
+    assert "logging_setup.py" in redacted
+    assert "[redacted-host]" not in redacted
+
+
+def test_redact_text_still_hides_hosts_and_urls() -> None:
+    sample = (
+        "secret-llm.example.test "
+        "https://api.openai.com/v1 "
+        "localhost 127.0.0.1 openai.com dashscope.aliyuncs.com"
+    )
+    redacted = redact_text(sample, debug=False)
+    assert "secret-llm.example.test" not in redacted
+    assert "https://api.openai.com/v1" not in redacted
+    assert "localhost" not in redacted
+    assert "127.0.0.1" not in redacted
+    assert "openai.com" not in redacted
+    assert "dashscope.aliyuncs.com" not in redacted
+    assert "[redacted-host]" in redacted
+    assert "[redacted-url]" in redacted
+
+
+def test_redact_text_debug_keeps_hosts() -> None:
+    sample = (
+        "host=secret-llm.example.test "
+        "url=https://api.openai.com/v1 "
+        "api_key=plain-secret "
+        "sk-live-secret-key-xyz"
+    )
+    redacted = redact_text(sample, debug=True)
+    assert "secret-llm.example.test" in redacted
+    assert "https://api.openai.com/v1" in redacted
+    assert "plain-secret" not in redacted
+    assert "sk-live-secret-key-xyz" not in redacted
+    assert "api_key=[redacted]" in redacted
+    assert "[redacted-key]" in redacted
+
+
 def test_outer_log_redacts_llm_secrets_and_skips_lifecycle(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,6 +263,34 @@ def test_outer_log_rotates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert backup.exists()
     extras = list(tmp_path.glob("today-left.log.*"))
     assert len(extras) <= LOG_BACKUP_COUNT
+
+
+def test_setup_logging_skips_reconfigure_when_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    setup_logging(debug=False)
+    handler = logging.getLogger().handlers[0]
+    setup_logging()
+    setup_logging(debug=False)
+    assert logging.getLogger().handlers[0] is handler
+
+
+def test_setup_logging_reconfigures_when_data_dir_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(first_dir))
+    setup_logging(debug=False)
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(second_dir))
+    setup_logging(debug=False)
+    logging.getLogger("today_left").error("path-switch")
+    second_log = second_dir / "today-left.log"
+    assert second_log.exists()
+    assert "path-switch" in second_log.read_text(encoding="utf-8")
 
 
 def test_inner_llm_logs_are_encrypted_and_capped(client: TestClient) -> None:
@@ -412,6 +490,11 @@ def test_dummy_verify_uses_one_password_scrypt(
     assert dummy_ns == [SCRYPT_N]
     assert DUMMY_SALT
     assert DUMMY_HASH
+
+
+def test_dummy_hash_is_static_32_bytes() -> None:
+    assert DUMMY_HASH == bytes(32)
+    assert len(DUMMY_HASH) == 32
 
 
 def test_authenticate_legacy_direct(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
