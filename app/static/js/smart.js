@@ -44,10 +44,12 @@ export function receiveSmartDrop(incoming) {
 export async function openSmartDrawer(handlers, incoming = null) {
   const openHandlers = handlers || window.__todayLeftHandlers;
   const status = await api.settings();
-  const canExtract = Boolean(status.llm_configured);
+  const canExtract = Boolean(status.ai_ready);
+  const viaAgent = status.ai_source === "agent";
+  const notReady = status.ai_note || "还没有配置 LLM，请先到设置页填写接口信息";
   if (!canExtract && !incoming) {
     openDrawer("智能录入", [
-      el("p", { className: "muted", text: "还没有配置 LLM。你可以继续手动添加任务，或先到设置页填写接口信息。" }),
+      el("p", { className: "muted", text: `${notReady}。你可以继续手动添加任务。` }),
     ], [
       el("button", { className: "btn btn-ghost", type: "button", text: "关闭", onClick: closeDrawer }),
       el("button", {
@@ -65,7 +67,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
 
   const text = el("textarea", {
     maxlength: "20000",
-    placeholder: status.llm_supports_vision
+    placeholder: status.ai_supports_vision
       ? "粘贴文字或截图。确认前可以再改。"
       : "粘贴需求、聊天记录或随手记下的事项。确认前可以再改。",
   });
@@ -73,8 +75,8 @@ export async function openSmartDrawer(handlers, incoming = null) {
   const statusLine = el("p", {
     className: "muted",
     text: canExtract
-      ? "识别结果会先变成草稿，不会立刻写入清单。"
-      : "还没有配置 LLM。拖入的内容已填入，配置后才能整理。",
+      ? `${viaAgent ? `由 ${status.ai_label} 只读整理，` : ""}识别结果会先变成草稿，不会立刻写入清单。`
+      : `${notReady}。拖入的内容已填入，配置后才能整理。`,
   });
   const draftBox = el("div", { className: "draft-box" });
   const shots = [];
@@ -83,7 +85,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
   fileInput.classList.add("hidden");
   const drop = el("div", { className: "dropzone" });
 
-  if (status.llm_supports_vision) {
+  if (status.ai_supports_vision) {
     drop.append(
       el("p", { text: "把截图拖到这里，或 Ctrl+V 粘贴，也可以选择图片。" }),
       el("button", { className: "btn btn-ghost", type: "button", text: "选择图片", onClick: () => fileInput.click() }),
@@ -91,7 +93,12 @@ export async function openSmartDrawer(handlers, incoming = null) {
       preview,
     );
   } else {
-    drop.append(el("p", { className: "muted", text: "当前模型不支持图片。如需识别截图，请在设置里勾选支持图片输入。" }));
+    drop.append(el("p", {
+      className: "muted",
+      text: viaAgent
+        ? `${status.ai_label} 只能整理文字。如需识别截图，请在设置里换 Claude Code 或 Pi，或改用 API 密钥。`
+        : "当前模型不支持图片。如需识别截图，请在设置里勾选支持图片输入。",
+    }));
   }
 
   const submit = el("button", { className: "btn btn-primary", type: "button", text: "开始整理" });
@@ -113,7 +120,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
   }
 
   function addFiles(fileList) {
-    if (!status.llm_supports_vision) {
+    if (!status.ai_supports_vision) {
       showToast("当前模型不支持图片");
       return;
     }
@@ -138,6 +145,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
   submit.addEventListener("click", () => runExtract());
   cancel.addEventListener("click", () => {
     if (abortController) abortController.abort();
+    if (viaAgent) api.aiCancel().catch(() => {});
   });
   text.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -174,7 +182,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
 
   async function runExtract() {
     if (!canExtract) {
-      showToast("还没有配置 LLM");
+      showToast(notReady);
       return;
     }
     if (!text.value.trim() && !shots.length) {
@@ -184,7 +192,14 @@ export async function openSmartDrawer(handlers, incoming = null) {
     abortController = new AbortController();
     submit.disabled = true;
     cancel.classList.remove("hidden");
-    statusLine.textContent = "正在整理，请稍候…";
+    const startedAt = Date.now();
+    const waitText = viaAgent ? `正在让 ${status.ai_label} 整理` : "正在整理";
+    const tick = () => {
+      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      statusLine.textContent = `${waitText}，已等待 ${seconds} 秒，可以随时取消…`;
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
     draftBox.replaceChildren();
     try {
       let draft;
@@ -202,6 +217,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
       if (error.name === "AbortError") statusLine.textContent = "已取消。原文和截图还在，可以再试。";
       else statusLine.textContent = error.message || "识别失败，原文还在。";
     } finally {
+      window.clearInterval(timer);
       submit.disabled = false;
       cancel.classList.add("hidden");
       abortController = null;

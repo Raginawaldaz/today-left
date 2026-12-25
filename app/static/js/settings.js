@@ -9,7 +9,7 @@ const PET_SIZE_STEP = 2;
 
 export async function renderSettingsPage() {
   $("page-title").textContent = "设置";
-  $("date-label").textContent = "LLM 为可选功能";
+  $("date-label").textContent = "AI 生成为可选功能";
   const root = $("view-settings");
   clear(root);
 
@@ -96,10 +96,25 @@ export async function renderSettingsPage() {
 
   const current = await api.settings();
   const card = el("section", { className: "settings-card" });
+  card.append(el("h2", { text: "智能录入与周报" }));
   card.append(el("p", {
     className: "muted",
-    text: "不配置也可以手动管理清单。配置后，智能录入会把文字、截图和已有项目名发给你填写的服务商。",
+    text: "不配置也可以手动管理清单。选一种生成方式后，智能录入和 AI 周报才可用。",
   }));
+
+  const sourceApi = el("input", { type: "radio", name: "ai-source", value: "api" });
+  const sourceAgent = el("input", { type: "radio", name: "ai-source", value: "agent" });
+  sourceApi.checked = current.ai_source !== "agent";
+  sourceAgent.checked = current.ai_source === "agent";
+  card.append(el("div", { className: "source-row" }, [
+    el("label", { className: "check-row" }, [sourceApi, el("span", { text: "API 密钥" })]),
+    el("label", { className: "check-row" }, [sourceAgent, el("span", { text: "本机 Agent（不用填密钥）" })]),
+  ]));
+  const privacy = el("p", { className: "muted" });
+  card.append(privacy);
+  const apiBox = el("div", { className: "ai-source-box" });
+  const agentBox = el("div", { className: "ai-source-box" });
+  card.append(apiBox, agentBox);
 
   const url = el("input", { type: "url", maxlength: "300", placeholder: "https://api.openai.com/v1" });
   url.value = current.llm_base_url || "";
@@ -114,24 +129,112 @@ export async function renderSettingsPage() {
   const vision = el("input", { type: "checkbox" });
   vision.checked = Boolean(current.llm_supports_vision);
 
-  card.append(field("接口地址", url));
-  card.append(field("API Key", key));
-  card.append(field("模型名", model));
+  apiBox.append(field("接口地址", url));
+  apiBox.append(field("API Key", key));
+  apiBox.append(field("模型名", model));
   const visionRow = el("label", { className: "check-row" }, [vision, el("span", { text: "该模型支持图片输入" })]);
-  card.append(visionRow);
-
-  const status = el("p", {
-    className: "muted",
-    text: current.llm_configured ? "当前已配置，可以使用智能录入。" : "当前未配置，智能录入不可用。",
-  });
-  card.append(status);
-
-  const presets = el("div", { className: "preset-row" }, [
+  apiBox.append(visionRow);
+  apiBox.append(el("div", { className: "preset-row" }, [
     presetButton("OpenAI", "https://api.openai.com/v1", url),
     presetButton("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", url),
     presetButton("本地 Ollama", "http://localhost:11434/v1", url),
-  ]);
-  card.append(presets);
+  ]));
+
+  const agentSelect = el("select");
+  const agentModel = el("select");
+  const agentEffort = el("select");
+  const agentNote = el("p", { className: "muted" });
+  agentBox.append(field("Agent", agentSelect));
+  agentBox.append(field("模型", agentModel));
+  agentBox.append(field("思考强度", agentEffort));
+  agentBox.append(agentNote);
+  const agentState = { loaded: false, agents: [], savedId: current.ai_agent_id || "" };
+
+  const status = el("p", { className: "muted", text: aiStatusText(current) });
+  card.append(status);
+
+  function currentSource() {
+    return sourceAgent.checked ? "agent" : "api";
+  }
+
+  function refreshSourceUi() {
+    const agentMode = currentSource() === "agent";
+    apiBox.classList.toggle("hidden", agentMode);
+    agentBox.classList.toggle("hidden", !agentMode);
+    privacy.textContent = agentMode
+      ? "只读整理：Agent 不会改你的文件。文字和截图会发给该 Agent 背后的模型服务；部分 Agent 会在本机留下会话记录，不在今日清单的加密库里。"
+      : "智能录入会把文字、截图和已有项目名发给你填写的服务商，周报会发送选中的任务和提交。";
+    if (agentMode && !agentState.loaded) loadAgents();
+  }
+
+  function fillOptions(select, items, followText, wanted) {
+    select.replaceChildren(el("option", { value: "", text: followText }));
+    for (const item of items) select.append(el("option", { value: item.id, text: item.name || item.id }));
+    select.value = items.some((item) => item.id === wanted) ? wanted : "";
+  }
+
+  async function loadAgentOptions(agentId, wantedModel, wantedEffort) {
+    fillOptions(agentModel, [], "跟随 Agent 默认", "");
+    fillOptions(agentEffort, [], "跟随 Agent 默认", "");
+    if (!agentId) return;
+    try {
+      const options = await api.aiAgentOptions(agentId);
+      fillOptions(agentModel, options.models || [], "跟随 Agent 默认", wantedModel);
+      fillOptions(agentEffort, options.efforts || [], "跟随 Agent 默认", wantedEffort);
+    } catch (error) {
+      showToast(error.message || "读取模型列表失败");
+    }
+  }
+
+  function describeAgent() {
+    const item = agentState.agents.find((entry) => entry.id === agentSelect.value);
+    if (!item) {
+      agentNote.textContent = "";
+      return;
+    }
+    const parts = [];
+    if (!item.supports_images) parts.push("该 Agent 只能整理文字，截图请改用 API 密钥或换 Claude Code、Pi");
+    agentNote.textContent = parts.join("；");
+  }
+
+  async function loadAgents() {
+    agentNote.textContent = "正在检测本机 Agent…";
+    try {
+      const listed = await api.aiAgents();
+      agentState.agents = listed.agents || [];
+      agentState.loaded = true;
+      agentSelect.replaceChildren();
+      agentSelect.append(el("option", { value: "", text: "请选择" }));
+      for (const item of agentState.agents) {
+        const suffix = item.usable ? "" : `（${item.note || "不可用"}）`;
+        const option = el("option", { value: item.id, text: `${item.name}${suffix}` });
+        option.disabled = !item.usable;
+        agentSelect.append(option);
+      }
+      const usable = agentState.agents.some((item) => item.id === agentState.savedId && item.usable);
+      agentSelect.value = usable ? agentState.savedId : (listed.default_agent_id || "");
+      const sameAsSaved = agentSelect.value === agentState.savedId;
+      await loadAgentOptions(
+        agentSelect.value,
+        sameAsSaved ? current.ai_agent_model : "",
+        sameAsSaved ? current.ai_agent_effort : "",
+      );
+      describeAgent();
+      if (!agentState.agents.some((item) => item.usable)) {
+        agentNote.textContent = "没有检测到可用的 Agent。请先安装并登录 Claude Code、Pi、Cursor Agent 或 Antigravity。";
+      }
+    } catch (error) {
+      agentNote.textContent = error.message || "检测失败";
+    }
+  }
+
+  agentSelect.addEventListener("change", async () => {
+    await loadAgentOptions(agentSelect.value, "", "");
+    describeAgent();
+  });
+  sourceApi.addEventListener("change", refreshSourceUi);
+  sourceAgent.addEventListener("change", refreshSourceUi);
+  refreshSourceUi();
 
   const gitNames = el("textarea", {
     maxlength: "2000",
@@ -158,11 +261,22 @@ export async function renderSettingsPage() {
           git_author_emails: gitEmails.value.trim(),
         };
         if (key.value.trim()) payload.llm_api_key = key.value.trim();
+        payload.ai_source = currentSource();
+        if (payload.ai_source === "agent") {
+          if (!agentSelect.value) {
+            showToast("请先选择一个可用的 Agent");
+            return;
+          }
+          payload.ai_agent_id = agentSelect.value;
+          payload.ai_agent_model = agentModel.value;
+          payload.ai_agent_effort = agentEffort.value;
+        }
         try {
           const saved = await api.saveSettings(payload);
           key.value = "";
           key.placeholder = saved.llm_key_set ? "已保存，留空则保持不变" : "API Key";
-          status.textContent = saved.llm_configured ? "当前已配置，可以使用智能录入。" : "当前未配置，智能录入不可用。";
+          agentState.savedId = saved.ai_agent_id || "";
+          status.textContent = aiStatusText(saved);
           gitNames.value = saved.git_author_names || "";
           gitEmails.value = saved.git_author_emails || "";
           showToast("设置已保存");
@@ -174,7 +288,7 @@ export async function renderSettingsPage() {
     el("button", {
       className: "btn btn-ghost",
       type: "button",
-      text: "清除配置",
+      text: "清除 API 配置",
       onClick: async () => {
         try {
           await api.saveSettings({
@@ -184,7 +298,7 @@ export async function renderSettingsPage() {
             llm_supports_vision: false,
           });
           await renderSettingsPage();
-          showToast("已清除 LLM 配置");
+          showToast("已清除 API 配置");
         } catch (error) {
           showToast(error.message || "清除失败");
         }
@@ -226,6 +340,12 @@ export async function renderSettingsPage() {
     }),
   ]));
   root.append(gitCard);
+}
+
+function aiStatusText(settings) {
+  if (settings.ai_ready) return `当前由 ${settings.ai_label} 生成，可以使用智能录入和 AI 周报。`;
+  if (settings.ai_source === "agent") return `当前选了本机 Agent，但暂时不能用：${settings.ai_note || "请重新选择"}`;
+  return "当前未配置，智能录入和 AI 周报不可用。";
 }
 
 function field(label, input) {

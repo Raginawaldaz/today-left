@@ -8,6 +8,7 @@ import threading
 from typing import Any
 
 from app.agent.job import cancel_job
+from app.agent.textgen import cancel_text_jobs
 from app.core.logging_setup import get_logger
 from app.core.session import is_logged_in
 from app.pet.card import PetCardApi
@@ -163,6 +164,7 @@ class PetDesktop:
     def stop(self) -> None:
         """退出前收起卡片并关掉小羊窗口。"""
         cancel_job()
+        cancel_text_jobs()
         self.hide_card()
         pet = self._pet
         self._pet = None

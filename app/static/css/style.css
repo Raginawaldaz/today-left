@@ -262,6 +262,8 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--space-4); }
 .muted { color: var(--muted); }
 .check-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 16px; }
+.source-row { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; }
+.source-row .check-row { margin: 0; }
 .preset-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .draft-box { display: flex; flex-direction: column; gap: 12px; }
 .draft-card {

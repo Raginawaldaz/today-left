@@ -16,6 +16,12 @@ from app.core.session import Session, SessionError, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 LLM_LOG_KEEP = 50
+AI_SOURCE_COLUMNS = (
+    ("ai_source", "api"),
+    ("ai_agent_id", ""),
+    ("ai_agent_model", ""),
+    ("ai_agent_effort", ""),
+)
 COMPLETED_DATE_LEN = 10
 UNASSIGNED_PROJECT_NAME = "无项目"
 
@@ -52,7 +58,11 @@ CREATE TABLE IF NOT EXISTS account_settings (
     weekly_report_prompt TEXT NOT NULL DEFAULT '',
     git_author_names TEXT NOT NULL DEFAULT '',
     git_author_emails TEXT NOT NULL DEFAULT '',
-    summary_sent TEXT NOT NULL DEFAULT ''
+    summary_sent TEXT NOT NULL DEFAULT '',
+    ai_source TEXT NOT NULL DEFAULT 'api',
+    ai_agent_id TEXT NOT NULL DEFAULT '',
+    ai_agent_model TEXT NOT NULL DEFAULT '',
+    ai_agent_effort TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS llm_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -148,6 +158,11 @@ def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
             "ALTER TABLE account_settings "
             "ADD COLUMN summary_sent TEXT NOT NULL DEFAULT ''"
         )
+    for name, default in AI_SOURCE_COLUMNS:
+        if name not in columns:
+            conn.execute(
+                f"ALTER TABLE account_settings ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'"
+            )
 
 
 def _migrate_completed_dates(conn: sqlite3.Connection) -> None:
@@ -822,6 +837,43 @@ def save_git_author_settings(names: str, emails: str) -> dict[str, str]:
             (payload["git_author_names"], payload["git_author_emails"]),
         )
     return payload
+
+
+def load_ai_source_settings() -> dict[str, str]:
+    """读取智能录入与周报的生成方式及所选本机 Agent。"""
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT ai_source, ai_agent_id, ai_agent_model, ai_agent_effort
+            FROM account_settings WHERE id = 1
+            """
+        ).fetchone()
+    if row is None:
+        return {"ai_source": "api", "ai_agent_id": "", "ai_agent_model": "", "ai_agent_effort": ""}
+    return {
+        "ai_source": str(row["ai_source"] or "api"),
+        "ai_agent_id": str(row["ai_agent_id"] or ""),
+        "ai_agent_model": str(row["ai_agent_model"] or ""),
+        "ai_agent_effort": str(row["ai_agent_effort"] or ""),
+    }
+
+
+def save_ai_source_settings(
+    source: str,
+    agent_id: str,
+    model: str,
+    effort: str,
+) -> None:
+    """保存生成方式及所选本机 Agent。"""
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE account_settings
+            SET ai_source = ?, ai_agent_id = ?, ai_agent_model = ?, ai_agent_effort = ?
+            WHERE id = 1
+            """,
+            (source, agent_id, model, effort),
+        )
 
 
 def load_summary_sent() -> str:

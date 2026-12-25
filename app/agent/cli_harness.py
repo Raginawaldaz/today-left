@@ -339,12 +339,14 @@ def start_process(
     cwd: str,
     start_failed: str,
     env: dict[str, str] | None = None,
+    *,
+    stdin_pipe: bool = False,
 ) -> subprocess.Popen[str]:
-    """按参数列表启动进程，不经过 shell。"""
+    """按参数列表启动进程，不经过 shell；stdin_pipe 为真时留出标准输入供调用方写入。"""
     kwargs: dict[str, Any] = {
         "args": command,
         "cwd": cwd,
-        "stdin": subprocess.DEVNULL,
+        "stdin": subprocess.PIPE if stdin_pipe else subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
         "shell": False,

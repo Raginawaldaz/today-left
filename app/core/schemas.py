@@ -191,6 +191,17 @@ class SettingsUpdate(BaseModel):
     llm_supports_vision: bool = False
     git_author_names: str | None = Field(default=None, max_length=GIT_AUTHOR_FIELD_MAX)
     git_author_emails: str | None = Field(default=None, max_length=GIT_AUTHOR_FIELD_MAX)
+    ai_source: Literal["api", "agent"] | None = None
+    ai_agent_id: str | None = Field(default=None, max_length=40)
+    ai_agent_model: str | None = Field(default=None, max_length=120)
+    ai_agent_effort: str | None = Field(default=None, max_length=40)
+
+    @field_validator("ai_agent_id", "ai_agent_model", "ai_agent_effort")
+    @classmethod
+    def strip_ai_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return value.strip()
 
     @field_validator("llm_base_url", "llm_model")
     @classmethod
@@ -220,6 +231,28 @@ class SettingsOut(BaseModel):
     llm_configured: bool
     git_author_names: str = ""
     git_author_emails: str = ""
+    ai_source: str = "api"
+    ai_agent_id: str = ""
+    ai_agent_model: str = ""
+    ai_agent_effort: str = ""
+    ai_ready: bool = False
+    ai_supports_vision: bool = False
+    ai_label: str = ""
+    ai_note: str = ""
+
+
+class AiAgentsOut(BaseModel):
+    agents: list[dict]
+    default_agent_id: str = ""
+
+
+class AiAgentOptionsOut(BaseModel):
+    models: list[dict]
+    efforts: list[dict]
+
+
+class AiCancelOut(BaseModel):
+    cancelled: int
 
 
 class DesktopPrefsOut(BaseModel):

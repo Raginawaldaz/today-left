@@ -18,7 +18,7 @@ from app.core.schemas import (
 )
 from app.services.git_reader import list_commit_dates, list_commits, load_commits_by_hashes
 from app.services.llm import LLMError, format_plain_report, generate_weekly_report
-from app.core.settings import llm_ready, load_git_authors
+from app.core.settings import load_git_authors, public_settings
 
 router = APIRouter(tags=["weekly-report"])
 GIT_DATE_LOOKBACK_DAYS = 366
@@ -211,10 +211,11 @@ def generate_report(payload: WeeklyReportGenerateRequest) -> dict:
     git_material = git_commits if payload.git_commits else None
     if payload.mode == "plain":
         return {"text": format_plain_report(tasks, incomplete, git_material)}
-    if not llm_ready():
+    status = public_settings()
+    if not status["ai_ready"]:
         raise HTTPException(
             status_code=400,
-            detail="还没有配置 LLM，请先到设置页填写接口信息",
+            detail=str(status["ai_note"] or "还没有配置 LLM，请先到设置页填写接口信息"),
         )
     prompt = _maybe_save_prompt(payload.prompt)
     try:
