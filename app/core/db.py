@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS account_settings (
     llm_supports_vision INTEGER NOT NULL DEFAULT 0,
     weekly_report_prompt TEXT NOT NULL DEFAULT '',
     git_author_names TEXT NOT NULL DEFAULT '',
-    git_author_emails TEXT NOT NULL DEFAULT ''
+    git_author_emails TEXT NOT NULL DEFAULT '',
+    summary_sent TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS llm_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,8 +90,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
         """
         INSERT OR IGNORE INTO account_settings (
             id, username, llm_base_url, llm_api_key, llm_model, llm_supports_vision,
-            weekly_report_prompt, git_author_names, git_author_emails
-        ) VALUES (1, '', '', '', '', 0, '', '', '')
+            weekly_report_prompt, git_author_names, git_author_emails, summary_sent
+        ) VALUES (1, '', '', '', '', 0, '', '', '', '')
         """
     )
 
@@ -141,6 +142,11 @@ def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE account_settings "
             "ADD COLUMN git_author_emails TEXT NOT NULL DEFAULT ''"
+        )
+    if "summary_sent" not in columns:
+        conn.execute(
+            "ALTER TABLE account_settings "
+            "ADD COLUMN summary_sent TEXT NOT NULL DEFAULT ''"
         )
 
 
@@ -816,6 +822,26 @@ def save_git_author_settings(names: str, emails: str) -> dict[str, str]:
             (payload["git_author_names"], payload["git_author_emails"]),
         )
     return payload
+
+
+def load_summary_sent() -> str:
+    """返回最近一次已处理的汇总提醒时段标记。"""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT summary_sent FROM account_settings WHERE id = 1"
+        ).fetchone()
+    if row is None:
+        return ""
+    return str(row["summary_sent"] or "")
+
+
+def save_summary_sent(key: str) -> None:
+    """记下某个汇总提醒时段已经处理过。"""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE account_settings SET summary_sent = ? WHERE id = 1",
+            (str(key or ""),),
+        )
 
 
 def load_weekly_report_prompt() -> str:

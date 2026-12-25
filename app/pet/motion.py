@@ -263,7 +263,7 @@ def particle_overlay(
 
 
 def choose_idle_behavior(roll: int, *, has_urgent: bool, dance_instead_of_spin: bool) -> str:
-    """空闲时按与 macOS 相同的权重选择下一项自主行为。"""
+    """空闲时按固定权重选择下一项自主行为。"""
     if roll < 30:
         return BEHAVIOR_WALK
     if roll < 50:

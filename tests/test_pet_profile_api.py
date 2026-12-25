@@ -2,23 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
-from app.pet.bridge import activate_bridge_for_tests, clear_bridge_for_tests
 from tests.test_pet_profile import png_bytes
-
-PET_TOKEN = "pet-token-for-profile-tests"
-
-
-@pytest.fixture(autouse=True)
-def _reset_bridge():
-    clear_bridge_for_tests()
-    yield
-    clear_bridge_for_tests()
-
-
-def _pet_headers(token: str = PET_TOKEN) -> dict[str, str]:
-    return {"X-Today-Left": "1", "X-Today-Left-Pet": token}
 
 
 def test_pet_profile_requires_login(raw_client) -> None:
@@ -30,25 +14,6 @@ def test_pet_profile_requires_login(raw_client) -> None:
         files={"image": ("idle.png", png_bytes(), "image/png")},
     )
     assert uploaded.status_code == 401
-
-
-def test_pet_token_cannot_change_profile(client) -> None:
-    activate_bridge_for_tests(8000, PET_TOKEN)
-    client.cookies.clear()
-    headers = _pet_headers()
-    assert client.get("/api/desktop/pet-profile", headers=headers).status_code == 401
-    assert client.put(
-        "/api/desktop/pet-profile",
-        headers=headers,
-        json={"name": "团子"},
-    ).status_code == 401
-    uploaded = client.put(
-        "/api/desktop/pet-profile/images/idle",
-        headers=headers,
-        files={"image": ("idle.png", png_bytes(), "image/png")},
-    )
-    assert uploaded.status_code == 401
-    assert client.delete("/api/desktop/pet-profile", headers=headers).status_code == 401
 
 
 def test_pet_profile_upload_read_and_reset(client) -> None:

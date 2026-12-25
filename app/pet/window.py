@@ -70,6 +70,7 @@ PET_WINDOW_SIZE = PET_SIZE + PET_PAD * 2
 BUBBLE_WIDTH = 320
 BUBBLE_HEIGHT = 56
 DUE_REMINDER_BUBBLE_S = 6.0
+DROP_NOTE_BUBBLE_S = 4.0
 SCREEN_MARGIN = 16
 DRAG_THRESHOLD = 4
 REFRESH_MS = 1500
@@ -492,12 +493,14 @@ class WindowsPet:
         on_hide: Callable[[], None],
         on_quit: Callable[[], None],
         load_snapshot: Callable[[], dict[str, Any]],
+        on_drop: Callable[[str, list[str]], None] | None = None,
     ) -> None:
         self._on_toggle_card = on_toggle_card
         self._on_open_main = on_open_main
         self._on_hide = on_hide
         self._on_quit = on_quit
         self._load_snapshot = load_snapshot
+        self._on_drop = on_drop
         self._pet_form: Any = None
         self._bubble_form: Any = None
         self._timer: Any = None
@@ -593,6 +596,25 @@ class WindowsPet:
         if not self.is_running:
             return
         _invoke_on_ui(self._refresh_winforms)
+
+    def say(self, text: str) -> bool:
+        """用气泡说一句话；窗口未打开或已隐藏时返回 False。"""
+        if not self.is_running or self._hidden:
+            return False
+        message = str(text or "").strip()
+        if not message:
+            return False
+        _invoke_on_ui(lambda: self._say_winforms(message))
+        return True
+
+    def _say_winforms(self, text: str) -> None:
+        if self._pet_form is None or self._hidden:
+            return
+        self._wake_if_sleeping()
+        self._reveal_peek()
+        self._show_reaction(text, DROP_NOTE_BUBBLE_S)
+        self._refresh_bubble()
+        self._sync_bubble()
 
     def announce_due(self, text: str) -> bool:
         """用气泡说出截止提醒；窗口未打开或已隐藏时返回 False。"""
@@ -754,6 +776,11 @@ class WindowsPet:
         form.MouseUp += self._on_mouse_up
         form.MouseEnter += self._on_mouse_enter
         form.MouseLeave += self._on_mouse_leave
+        if self._on_drop is not None:
+            form.AllowDrop = True
+            form.DragEnter += self._on_drag_enter
+            form.DragLeave += self._on_drag_leave
+            form.DragDrop += self._on_drag_drop
         form.ContextMenuStrip = self._build_menu(winforms)
         form.Show()
         _apply_layered_style(form, click_through=False)
@@ -866,6 +893,35 @@ class WindowsPet:
             self._sync_bubble()
             return
         self._on_toggle_card()
+
+    def _on_drag_enter(self, _sender: object, args: object) -> None:
+        winforms, _drawing = _load_winforms()
+        accepted = _drop_has_content(args, winforms)
+        effects = winforms.DragDropEffects
+        args.Effect = effects.Copy if accepted else getattr(effects, "None")
+        if not accepted:
+            return
+        # 拖放期间不会触发鼠标进入，贴边探头时要主动露出全身才能接住。
+        self._stop_walk()
+        self._wake_if_sleeping()
+        self._reveal_peek()
+
+    def _on_drag_leave(self, _sender: object, _args: object) -> None:
+        self._tuck_peek_if_idle()
+
+    def _on_drag_drop(self, _sender: object, args: object) -> None:
+        callback = self._on_drop
+        if callback is None:
+            return
+        winforms, _drawing = _load_winforms()
+        text, paths = _drop_content(args, winforms)
+        self._tuck_peek_if_idle()
+        if not text and not paths:
+            return
+        try:
+            callback(text, paths)
+        except Exception:
+            get_logger().exception("pet_drop_failed")
 
     def _on_mouse_enter(self, _sender: object, _args: object) -> None:
         self._hovered = True
@@ -1664,6 +1720,38 @@ class WindowsPet:
             form.Dispose()
         except Exception:
             get_logger().exception("pet_form_close_failed")
+
+
+def _drop_has_content(args: Any, winforms: Any) -> bool:
+    """拖入的数据里是否带文件或文字。"""
+    data = getattr(args, "Data", None)
+    if data is None:
+        return False
+    formats = winforms.DataFormats
+    try:
+        return bool(
+            data.GetDataPresent(formats.FileDrop) or data.GetDataPresent(formats.UnicodeText)
+        )
+    except Exception:
+        get_logger().exception("pet_drop_inspect_failed")
+        return False
+
+
+def _drop_content(args: Any, winforms: Any) -> tuple[str, list[str]]:
+    """取出拖入的文件路径和文字；有文件时以文件为准。"""
+    data = getattr(args, "Data", None)
+    if data is None:
+        return "", []
+    formats = winforms.DataFormats
+    try:
+        if data.GetDataPresent(formats.FileDrop):
+            files = data.GetData(formats.FileDrop) or []
+            return "", [str(item) for item in files]
+        if data.GetDataPresent(formats.UnicodeText):
+            return str(data.GetData(formats.UnicodeText) or ""), []
+    except Exception:
+        get_logger().exception("pet_drop_read_failed")
+    return "", []
 
 
 def _layered_form(winforms: Any) -> Any:

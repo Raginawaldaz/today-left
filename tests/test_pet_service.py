@@ -88,6 +88,38 @@ def test_quick_add_keeps_long_and_multiline_text(client) -> None:
     assert multi["detail"] == "先写标题\n再写补充说明"
 
 
+def test_quick_add_reads_marks_and_creates_project(client) -> None:
+    created = service.quick_add("交周报 ！高 #明天 @周会")
+    assert created["title"] == "交周报"
+    assert created["priority"] == "high"
+    assert created["due_date"] == (date.today() + timedelta(days=1)).isoformat()
+    assert created["project_name"] == "周会"
+    again = service.quick_add("补纪要 @周会")
+    assert again["project_id"] == created["project_id"]
+    projects = client.get("/api/projects").json()
+    assert [item["name"] for item in projects].count("周会") == 1
+
+
+def test_quick_add_no_due_goes_to_in_progress(client) -> None:
+    created = service.quick_add("整理桌面 #无")
+    assert created["due_date"] is None
+    board = service.pet_snapshot()
+    assert [item["title"] for item in board["in_progress"]] == ["整理桌面"]
+
+
+def test_quick_add_marks_only_first_line(client) -> None:
+    created = service.quick_add("写方案 #无\n第二行 !高 保留")
+    assert created["title"] == "写方案"
+    assert created["detail"] == "写方案\n第二行 !高 保留"
+    assert created["priority"] == "medium"
+
+
+def test_quick_add_marks_without_title_create_no_project(client) -> None:
+    with pytest.raises(PetAccessError, match="标题"):
+        service.quick_add("!高 @空项目")
+    assert client.get("/api/projects").json() == []
+
+
 def test_logout_race_returns_logged_out(client) -> None:
     client.post("/api/tasks", json={"title": "还在库里"})
     logout_session()

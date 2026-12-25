@@ -18,10 +18,10 @@ from webview.window import Window
 
 from app.due.popup import show_due_card
 from app.due.reminder import acknowledge_reminder, collect_pending_reminders
+from app.due.summary import acknowledge_summary, collect_pending_summary
 from app.core.logging_setup import get_logger, is_debug, setup_logging
 from app.core.main import app
 from app.core.paths import icon_path
-from app.pet.bridge import start_bridge, stop_bridge
 from app.pet.desktop import PetDesktop
 from app.pet.window import (
     DUE_REMINDER_BUBBLE_S,
@@ -39,6 +39,7 @@ WINDOWS_PLATFORM = "win32"
 APP_USER_MODEL_ID = "today-left"
 APP_USER_MODEL_ID_OK = 0
 REMINDER_POLL_S = 15.0
+SUMMARY_POPUP_TITLE = "今日汇总"
 
 
 def find_free_port() -> int:
@@ -246,6 +247,9 @@ class DesktopWindow(Protocol):
     def restore(self) -> None:
         """从最小化恢复窗口。"""
 
+    def evaluate_js(self, script: str) -> object:
+        """在页面里执行脚本。"""
+
     def destroy(self) -> None:
         """销毁窗口。"""
 
@@ -277,6 +281,18 @@ class CloseToTraySession:
         except Exception:
             get_logger().exception("desktop_show_failed")
 
+    def run_script(self, script: str) -> bool:
+        """在主窗口页面执行脚本。须在后台线程调用，界面线程调用会卡住。"""
+        evaluate = getattr(self._window, "evaluate_js", None)
+        if not callable(evaluate):
+            return False
+        try:
+            evaluate(script)
+        except Exception:
+            get_logger().exception("desktop_script_failed")
+            return False
+        return True
+
     def quit_app(self) -> None:
         """允许退出并销毁窗口。"""
         self._allow_exit = True
@@ -287,12 +303,15 @@ class CloseToTraySession:
             get_logger().exception("desktop_quit_failed")
 
 
-def show_due_popup(message: str) -> None:
-    """在 Windows 上弹出右下角大卡片截止提醒，关掉后才返回。"""
+def show_due_popup(message: str, title: str = "") -> None:
+    """在 Windows 上弹出右下角大卡片提醒，关掉后才返回。"""
     if sys.platform != WINDOWS_PLATFORM:
         return
     text = str(message or "").strip()
     if not text:
+        return
+    if title:
+        _invoke_on_ui(lambda: show_due_card(text, title))
         return
     _invoke_on_ui(lambda: show_due_card(text))
 
@@ -324,6 +343,14 @@ def deliver_due_reminder(message: str, pet: PetDesktop | None) -> None:
         time.sleep(DUE_REMINDER_BUBBLE_S)
         return
     show_due_popup(message)
+
+
+def deliver_summary(message: str, pet: PetDesktop | None) -> None:
+    """汇总提醒：桌宠可见时让小羊发言，否则弹“今日汇总”卡片。"""
+    if pet is not None and pet.speak_due_reminder(message):
+        time.sleep(DUE_REMINDER_BUBBLE_S)
+        return
+    show_due_popup(message, SUMMARY_POPUP_TITLE)
 
 
 class DueReminderWatcher:
@@ -361,6 +388,18 @@ class DueReminderWatcher:
                 acknowledge_reminder(item.task_id, item.slot)
             except Exception:
                 get_logger().exception("due_reminder_deliver_failed")
+        self._tick_summary()
+
+    def _tick_summary(self) -> None:
+        """到了汇总时段且尚未提醒时，发出一次汇总。"""
+        try:
+            pending = collect_pending_summary()
+            if pending is None or self._stop.is_set():
+                return
+            deliver_summary(pending.message, self._pet)
+            acknowledge_summary(pending.key)
+        except Exception:
+            get_logger().exception("summary_reminder_failed")
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -478,7 +517,6 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
     server = start_server(chosen)
     pet: PetDesktop | None = None
     watcher: DueReminderWatcher | None = None
-    start_bridge(chosen)
     try:
         api = DesktopApi()
         window = webview.create_window(
@@ -504,7 +542,6 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
     finally:
         _stop_reminder_watcher(watcher)
         _shutdown_pet(pet)
-        stop_bridge()
         server.should_exit = True
 
 

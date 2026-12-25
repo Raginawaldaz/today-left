@@ -6,8 +6,10 @@ import pytest
 
 from app.core.desktop import (
     APP_USER_MODEL_ID,
+    SUMMARY_POPUP_TITLE,
     DesktopApi,
     deliver_due_reminder,
+    deliver_summary,
     find_free_port,
     is_safe_weekly_export_filename,
     set_windows_app_user_model_id,
@@ -253,3 +255,26 @@ def test_deliver_due_reminder_pops_when_pet_closed(monkeypatch: pytest.MonkeyPat
     deliver_due_reminder("写周报还有半小时，记得做", pet)
     assert pet.spoken == []
     assert popped == ["写周报还有半小时，记得做"]
+
+
+def test_deliver_summary_speaks_when_pet_visible(monkeypatch: pytest.MonkeyPatch) -> None:
+    pet = FakeSpeakPet(True)
+    popped: list[tuple[str, str]] = []
+    monkeypatch.setattr("app.core.desktop.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        "app.core.desktop.show_due_popup",
+        lambda text, title="": popped.append((text, title)),
+    )
+    deliver_summary("今天还差 1 件：写周报", pet)
+    assert pet.spoken == ["今天还差 1 件：写周报"]
+    assert popped == []
+
+
+def test_deliver_summary_pops_with_summary_title(monkeypatch: pytest.MonkeyPatch) -> None:
+    popped: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "app.core.desktop.show_due_popup",
+        lambda text, title="": popped.append((text, title)),
+    )
+    deliver_summary("今天还差 2 件：写周报、交报销", None)
+    assert popped == [("今天还差 2 件：写周报、交报销", SUMMARY_POPUP_TITLE)]

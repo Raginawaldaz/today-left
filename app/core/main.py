@@ -15,8 +15,7 @@ from starlette.responses import JSONResponse, Response
 from app.core.accounts import init_store
 from app.core.logging_setup import get_logger, setup_logging
 from app.core.paths import static_dir
-from app.pet.bridge import PET_TOKEN_HEADER, pet_token_matches
-from app.routers import auth, desktop, extract, pet, projects, settings, tasks, weekly_report
+from app.routers import auth, desktop, extract, projects, settings, tasks, weekly_report
 from app.core.session import SESSION_COOKIE, SessionError, logout_session, token_matches
 
 mimetypes.add_type("application/javascript", ".js")
@@ -40,21 +39,11 @@ class LocalGuardMiddleware(BaseHTTPMiddleware):
         if request.url.path.startswith("/api/"):
             if request.headers.get(API_HEADER) != "1":
                 return JSONResponse({"detail": "缺少本机请求标记"}, status_code=403)
-            if _pet_token_allows(request):
-                return await call_next(request)
             if request.url.path not in PUBLIC_API_PATHS:
                 token = request.cookies.get(SESSION_COOKIE)
                 if not token_matches(token):
                     return JSONResponse({"detail": "请先登录"}, status_code=401)
         return await call_next(request)
-
-
-def _pet_token_allows(request: Request) -> bool:
-    """桌宠令牌只能打开 /api/pet 接口，不能代替登录 Cookie 访问其他接口。"""
-    path = request.url.path
-    if path != "/api/pet" and not path.startswith("/api/pet/"):
-        return False
-    return pet_token_matches(request.headers.get(PET_TOKEN_HEADER))
 
 
 def create_app() -> FastAPI:
@@ -84,7 +73,6 @@ def create_app() -> FastAPI:
     app.include_router(desktop.router)
     app.include_router(extract.router)
     app.include_router(weekly_report.router)
-    app.include_router(pet.router)
 
     static = static_dir()
     static.mkdir(parents=True, exist_ok=True)

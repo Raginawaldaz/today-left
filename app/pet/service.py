@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from app.core import db
 from app.core.schemas import TaskCreate
 from app.core.session import SessionError, is_logged_in
+from app.pet.quick_syntax import QuickEntry, parse_quick_line
 
 T = TypeVar("T")
 LOGGED_OUT_DETAIL = "请先登录"
@@ -133,12 +134,47 @@ def split_quick_text(text: str) -> tuple[str, str]:
     return first[:TITLE_MAX], clean[:DETAIL_MAX]
 
 
-def quick_add(title: str, due_date: str | None = None) -> dict[str, Any]:
-    """按标题快速新增一条待办。多行或超长内容写入详情。截止日期缺省为今天。"""
-    due_text = due_date if due_date else date.today().isoformat()
-    heading, detail = split_quick_text(title)
+def _apply_quick_marks(text: str, today: date) -> tuple[str, QuickEntry]:
+    """只解析第一行的标记，其余行原样保留。"""
+    lines = str(text or "").strip().splitlines()
+    if not lines:
+        return "", parse_quick_line("", today)
+    entry = parse_quick_line(lines[0], today)
+    return "\n".join([entry.title, *lines[1:]]), entry
+
+
+def _resolve_project_id(project_name: str) -> int | None:
+    """按名称找项目；没有同名项目时新建。"""
+    if not project_name:
+        return None
+    found = db.find_project_by_name(project_name)
+    if found is not None:
+        return int(found["id"])
+    return int(db.create_project(project_name, "")["id"])
+
+
+def _entry_due_date(entry: QuickEntry, today: date) -> date | None:
+    """标记里的日期优先；#无 表示不设日期；都没有时默认今天。"""
+    if entry.clear_due:
+        return None
+    return entry.due_date or today
+
+
+def quick_add(title: str) -> dict[str, Any]:
+    """快速新增一条待办。第一行可用 !高 #明天 @项目 标记，多行或超长内容写入详情。
+
+    截止日期缺省为今天；#无 表示不设截止日期。@项目 不存在时自动新建。
+    """
+    today = date.today()
+    cleaned, entry = _apply_quick_marks(title, today)
+    heading, detail = split_quick_text(cleaned)
     try:
-        payload = TaskCreate(title=heading, detail=detail, due_date=due_text)
+        payload = TaskCreate(
+            title=heading,
+            detail=detail,
+            priority=entry.priority,
+            due_date=_entry_due_date(entry, today),
+        )
     except ValidationError as exc:
         raise PetAccessError("任务标题无效") from exc
 
@@ -146,7 +182,7 @@ def quick_add(title: str, due_date: str | None = None) -> dict[str, Any]:
         created = db.create_task(
             payload.title,
             payload.detail,
-            payload.project_id,
+            _resolve_project_id(entry.project_name),
             payload.priority,
             payload.due_date,
             payload.due_time,
