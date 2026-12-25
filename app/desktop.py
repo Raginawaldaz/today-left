@@ -16,6 +16,7 @@ import uvicorn
 import webview
 from webview.window import Window
 
+from app.due_popup import show_due_card
 from app.due_reminder import acknowledge_reminder, collect_pending_reminders
 from app.logging_setup import get_logger, is_debug, setup_logging
 from app.main import app
@@ -38,7 +39,6 @@ WINDOWS_PLATFORM = "win32"
 APP_USER_MODEL_ID = "today-left"
 APP_USER_MODEL_ID_OK = 0
 REMINDER_POLL_S = 15.0
-REMINDER_POPUP_TITLE = "today-left"
 
 
 def find_free_port() -> int:
@@ -288,40 +288,13 @@ class CloseToTraySession:
 
 
 def show_due_popup(message: str) -> None:
-    """在 Windows 上弹出置顶截止提醒。"""
+    """在 Windows 上弹出右下角大卡片截止提醒，关掉后才返回。"""
     if sys.platform != WINDOWS_PLATFORM:
         return
     text = str(message or "").strip()
     if not text:
         return
-    _invoke_on_ui(lambda: _show_due_popup_winforms(text))
-
-
-def _show_due_popup_winforms(message: str) -> None:
-    import clr
-
-    clr.AddReference("System.Windows.Forms")
-    import System.Windows.Forms as winforms
-
-    owner = winforms.Form()
-    owner.TopMost = True
-    owner.ShowInTaskbar = False
-    owner.StartPosition = winforms.FormStartPosition.CenterScreen
-    owner.Width = 0
-    owner.Height = 0
-    owner.Opacity = 0
-    try:
-        owner.Show()
-        winforms.MessageBox.Show(
-            owner,
-            message,
-            REMINDER_POPUP_TITLE,
-            winforms.MessageBoxButtons.OK,
-            winforms.MessageBoxIcon.Information,
-        )
-    finally:
-        owner.Close()
-        owner.Dispose()
+    _invoke_on_ui(lambda: show_due_card(text))
 
 
 def _invoke_on_ui(action: object) -> None:
