@@ -6,7 +6,7 @@ import io
 
 from app.agent.agy_cli import AgyCliHarness, parse_agy_line
 from app.agent.claude_cli import ClaudeCliHarness
-from app.agent.cli_harness import resolve_cmd_wrapper, resolve_launch
+from app.agent.cli_harness import parse_stream_line, resolve_cmd_wrapper, resolve_launch
 from app.agent.codex_cli import CodexCliHarness, parse_codex_line
 from app.agent.copilot_cli import CopilotCliHarness, parse_copilot_line
 from app.agent.cursor_agent import CursorAgentHarness, _version_sort_key
@@ -21,6 +21,7 @@ from app.agent.pi_cli import PiCliHarness, parse_pi_line
 from app.agent.qoder_cli import QoderCliHarness, _is_qoder_ide, parse_qoder_line
 from app.agent.qoder_cn_cli import QoderCnCliHarness
 from app.agent.registry import registered_harnesses, set_harnesses_for_tests
+from app.agent.session_publish import session_id_from_line
 from app.agent.trae_cli import TraeCliHarness, _is_rejected_trae, parse_trae_line
 from app.agent.workbuddy import WorkBuddyHarness
 from app.agent.zcode_cli import ZcodeCliHarness, parse_zcode_line
@@ -75,6 +76,25 @@ def test_claude_command_adds_model_effort_and_plan() -> None:
     assert "acceptEdits" not in command
     assert "--dangerously-skip-permissions" not in command
     assert "bypassPermissions" not in command
+
+
+def test_claude_command_adds_session_name() -> None:
+    command = ClaudeCliHarness().build_args(
+        "整理目录",
+        RunOptions(session_title="修首页"),
+    )
+    assert "--name" in command
+    assert "修首页" in command
+    assert command[-1] == "整理目录"
+
+
+def test_stream_line_exposes_session_id() -> None:
+    line = '{"type":"system","subtype":"init","session_id":"47676ff2-cc0d-4228-b281-44d8f94c351f"}'
+    assert session_id_from_line(line) == "47676ff2-cc0d-4228-b281-44d8f94c351f"
+    text, tool, result = parse_stream_line(line)
+    assert text == ""
+    assert tool == ""
+    assert result == ""
 
 
 def test_cursor_command_trusts_workspace_without_force() -> None:

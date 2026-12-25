@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from app.core import db
 from app.agent.harness import MODE_AGENT, RunOptions
-from app.agent.job import cancel_job, clear_task_jobs, job_snapshot, start_job, task_jobs_snapshot
+from app.agent.job import (
+    cancel_job,
+    clear_task_jobs,
+    job_snapshot,
+    open_recorded_session,
+    start_job,
+    task_jobs_snapshot,
+)
 from app.agent.options import capability, list_run_choices, sanitize_run_options
 from app.agent.registry import default_harness_id, get_harness, list_harnesses
+from app.agent.session_publish import clip_session_title
 from app.pet.service import PetAccessError, _call_store
 from app.pet.window import pet_agent_id, pet_agent_run, set_pet_agent_id, set_pet_agent_run
 from app.core.session import is_logged_in
@@ -104,7 +113,10 @@ def dispatch_task(
             run_prompt,
             workdir,
             int(task["id"]),
-            resolve_run_options(chosen, options),
+            _with_session_title(
+                resolve_run_options(chosen, options),
+                str(task.get("title") or ""),
+            ),
         )
         started["cwd"] = workdir
         return started
@@ -133,7 +145,12 @@ def dispatch_prompt(
             return {"ok": False, "detail": INVALID_WORKDIR}
         prompt = wrap_user_prompt(clean)
         chosen = resolve_harness_id(harness_id)
-        started = start_job(chosen, prompt, workdir, options=resolve_run_options(chosen, options))
+        started = start_job(
+            chosen,
+            prompt,
+            workdir,
+            options=_with_session_title(resolve_run_options(chosen, options), clean),
+        )
         started["cwd"] = workdir
         return started
 
@@ -248,6 +265,22 @@ def cancel_agent() -> dict[str, Any]:
     return cancel_job()
 
 
+def open_agent_session(task_id: int | None = None) -> dict[str, Any]:
+    """在对应 Agent 界面打开桌宠刚记下的会话。"""
+    if not is_logged_in():
+        return {"ok": False, "detail": "请先登录", "logged_in": False}
+    wanted: int | None
+    try:
+        wanted = None if task_id is None else int(task_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "detail": "任务无效"}
+    return open_recorded_session(wanted)
+
+
+def _with_session_title(options: RunOptions, title: str) -> RunOptions:
+    return replace(options, session_title=clip_session_title(title))
+
+
 def wrap_user_prompt(text: str) -> str:
     """给用户提示词加上当前工作目录执行规则。"""
     return f"{PROMPT_RULE}\n\n{text}"
@@ -344,4 +377,7 @@ def _empty_job() -> dict[str, Any]:
         "cwd": "",
         "task_id": None,
         "busy": False,
+        "session_id": "",
+        "session_title": "",
+        "can_open_session": False,
     }

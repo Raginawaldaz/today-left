@@ -18,6 +18,8 @@ from app.agent.cli_harness import (
     parse_stream_line,
     resolve_launch,
 )
+from app.agent.session_publish import publish_workbuddy_session, valid_session_id
+from app.core.logging_setup import get_logger
 from app.agent.harness import (
     MODE_PLAN,
     HarnessError,
@@ -46,6 +48,7 @@ INSTALL_HINT = (
 LOGIN_HINT = "WorkBuddy 未登录或登录已失效，请重新提交任务，浏览器会自动打开登录页。"
 CONSOLE_LOGIN_HINT = "已打开登录窗口，请在窗口中输入 /login 完成登录后重试。"
 CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+OPEN_FAILED = "无法在 WorkBuddy 中打开这次会话"
 MISSING_HINT = "未检测到官方独立 CodeBuddy CLI 或 WorkBuddy 桌面端内置 CLI。"
 READY_NOTE_STANDALONE = "已检测到官方独立 CLI，登录请在终端完成"
 READY_NOTE_DESKTOP = "已检测到 WorkBuddy 桌面端内置 CLI"
@@ -138,7 +141,37 @@ class WorkBuddyHarness(CliHarness):
             args.extend(["--model", chosen.model])
         if chosen.effort:
             args.extend(["--effort", chosen.effort])
+        title = chosen.session_title.strip()
+        if title:
+            args.extend(["--name", title])
         return args
+
+    def session_roots(self) -> list[Path]:
+        """桌面端和独立 CLI 各自的会话目录都要扫。"""
+        home = Path.home()
+        return [home / ".codebuddy" / "projects", home / ".workbuddy" / "projects"]
+
+    def supports_session_open(self) -> bool:
+        """WorkBuddy 桌面端可用 workbuddy:// 打开指定会话。"""
+        return True
+
+    def publish_session(self, cwd: str, title: str) -> bool:
+        """把这次会话登记进 WorkBuddy 桌面端列表。"""
+        session_id = self.current_session_id()
+        if not valid_session_id(session_id):
+            return False
+        return publish_workbuddy_session(Path.home(), cwd, session_id, title)
+
+    def open_session(self, session_id: str, cwd: str) -> str:
+        """用桌面端协议打开指定 WorkBuddy 会话。"""
+        if sys.platform != WINDOWS_PLATFORM or not valid_session_id(session_id):
+            return OPEN_FAILED
+        try:
+            os.startfile(f"workbuddy://chat/{session_id}")
+        except OSError:
+            get_logger().error("workbuddy_session_open_failed")
+            return OPEN_FAILED
+        return ""
 
     def build_environment(self) -> dict[str, str] | None:
         """桌面端内置 CLI 需要 Electron-as-node 与未打包的 lite-wb 内核。"""

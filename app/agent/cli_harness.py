@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from abc import abstractmethod
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -21,6 +22,10 @@ from app.agent.harness import (
     HarnessStartError,
     ProgressCallback,
     RunOptions,
+)
+from app.agent.session_publish import (
+    find_recent_session_id,
+    session_id_from_line,
 )
 from app.core.logging_setup import get_logger
 
@@ -70,6 +75,8 @@ class CliHarness(AgentHarness):
     def __init__(self) -> None:
         self._proc: subprocess.Popen[str] | None = None
         self._lock = threading.Lock()
+        self._session_id = ""
+        self._run_started_at = 0.0
 
     def detect(self) -> HarnessInfo:
         """只检查官方独立入口是否能解析成可直接启动的命令。"""
@@ -122,6 +129,8 @@ class CliHarness(AgentHarness):
         if launch is None:
             raise HarnessStartError(self.missing_hint)
         command = [*launch, *self.build_args(prompt, options)]
+        self._session_id = ""
+        self._run_started_at = time.time()
         proc = start_process(command, cwd, self.start_failed, env=self.build_environment())
         self._store_proc(proc)
         try:
@@ -130,12 +139,13 @@ class CliHarness(AgentHarness):
                 on_progress,
                 timeout_s,
                 self.cancel,
-                parse_line=self.parse_line,
+                parse_line=self._parse_and_capture,
                 empty_result=self.empty_result,
                 failure_detail=self.failure_detail,
             )
         finally:
             self._store_proc(None)
+            self._ensure_session_id()
 
     def cancel(self) -> None:
         """终止当前 CLI 进程树。"""
@@ -155,6 +165,27 @@ class CliHarness(AgentHarness):
         if snippet:
             return f"{self.display_name} 调用失败: {snippet}"
         return f"{self.display_name} 调用失败，退出码 {code}"
+
+    def current_session_id(self) -> str:
+        """返回本次 CLI 运行记下的会话 id。"""
+        return self._session_id
+
+    def _parse_and_capture(self, line: str) -> tuple[str, str, str]:
+        found = session_id_from_line(line)
+        if found:
+            self._session_id = found
+        return self.parse_line(line)
+
+    def _ensure_session_id(self) -> None:
+        if self._session_id:
+            return
+        found = find_recent_session_id(self.session_roots(), self._run_started_at)
+        if found:
+            self._session_id = found
+
+    def session_roots(self) -> list[Path]:
+        """子类返回会话 jsonl 所在的项目根目录；默认不扫盘。"""
+        return []
 
     def _store_proc(self, proc: subprocess.Popen[str] | None) -> None:
         with self._lock:

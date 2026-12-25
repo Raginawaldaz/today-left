@@ -30,6 +30,9 @@ def test_build_cli_command_uses_headless_flags(tmp_path) -> None:
     assert "stream-json" in command
     assert "--permission-mode" in command
     assert "acceptEdits" in command
+    named = WorkBuddyHarness().build_args("做完这件事", RunOptions(session_title="桌面报告"))
+    assert "--name" in named
+    assert "桌面报告" in named
     joined = " ".join(command).lower()
     assert "token" not in joined
     assert "cookie" not in joined

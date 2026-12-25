@@ -99,7 +99,12 @@ def test_card_remembers_run_options_and_passes_them_on_dispatch(
     assert started["ok"] is True
     deadline_snap = _wait_fake(fake)
     assert deadline_snap is True
-    assert fake.run_options[-1] == RunOptions(model="opus", effort="medium", mode="plan")
+    assert fake.run_options[-1] == RunOptions(
+        model="opus",
+        effort="medium",
+        mode="plan",
+        session_title="整理目录",
+    )
 
 
 def _wait_fake(fake: FakeHarness, timeout: float = 2.0) -> bool:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from dataclasses import replace
 from typing import Any
 
 from app.agent.harness import (
@@ -12,6 +13,7 @@ from app.agent.harness import (
     HarnessStartError,
     RunOptions,
 )
+from app.agent.session_publish import clip_session_title
 from app.agent.registry import get_harness
 from app.core.logging_setup import get_logger
 
@@ -50,6 +52,9 @@ class AgentJobRunner:
         self._cwd = ""
         self._task_id: int | None = None
         self._options = RunOptions()
+        self._session_id = ""
+        self._session_title = ""
+        self._can_open_session = False
         self._task_jobs: dict[int, dict[str, Any]] = {}
         self._history_cleared = False
 
@@ -98,9 +103,13 @@ class AgentJobRunner:
             self._cwd = cwd
             self._task_id = task_id
             self._options = options if options is not None else RunOptions()
+            self._session_id = ""
+            self._session_title = clip_session_title(self._options.session_title)
+            self._can_open_session = False
+        run_options = replace(self._options, session_title=self._session_title)
         worker = threading.Thread(
             target=self._run_job,
-            args=(harness, prompt, cwd, self._options),
+            args=(harness, prompt, cwd, run_options),
             name="agent-job",
             daemon=True,
         )
@@ -126,12 +135,15 @@ class AgentJobRunner:
         try:
             result = self._run_with_login_retry(harness, prompt, cwd, options)
         except HarnessError as exc:
+            self._remember_session(harness, cwd)
             self._finish_error(exc.detail)
             return
         except Exception:
             get_logger().exception("agent_job_failed")
+            self._remember_session(harness, cwd)
             self._finish_error("Agent 执行失败")
             return
+        self._remember_session(harness, cwd)
         self._finish_success(result)
 
     def _run_with_login_retry(
@@ -248,6 +260,32 @@ class AgentJobRunner:
                 self._progress = message
             self._remember_task_job_locked()
 
+    def open_session(self, task_id: int | None = None) -> dict[str, Any]:
+        """打开指定任务或当前任务记下的 Agent 会话。"""
+        snap = self._session_snapshot(task_id)
+        if snap is None:
+            return {"ok": False, "detail": "没有可打开的会话"}
+        if not snap.get("can_open_session") or not snap.get("session_id"):
+            return {"ok": False, "detail": "没有可打开的会话"}
+        harness = get_harness(str(snap.get("harness_id") or ""))
+        if harness is None:
+            return {"ok": False, "detail": "没有可用的 Agent"}
+        detail = harness.open_session(str(snap["session_id"]), str(snap.get("cwd") or ""))
+        if detail:
+            return {"ok": False, "detail": detail}
+        return {"ok": True}
+
+    def _session_snapshot(self, task_id: int | None) -> dict[str, Any] | None:
+        with self._lock:
+            if task_id is None:
+                return self._current_snapshot_locked()
+            stored = self._task_jobs.get(int(task_id))
+            if stored is not None:
+                return dict(stored)
+            if self._task_id == int(task_id):
+                return self._current_snapshot_locked()
+        return None
+
     def clear_task_jobs(self) -> None:
         """退出登录时丢掉按任务保存的执行记录。"""
         with self._lock:
@@ -266,7 +304,30 @@ class AgentJobRunner:
             "cwd": self._cwd,
             "task_id": self._task_id,
             "busy": self._status == STATUS_RUNNING,
+            "session_id": self._session_id,
+            "session_title": self._session_title,
+            "can_open_session": self._can_open_session,
         }
+
+    def _remember_session(self, harness: Any, cwd: str) -> None:
+        session_id = ""
+        getter = getattr(harness, "current_session_id", None)
+        if callable(getter):
+            session_id = str(getter() or "").strip()
+        published = False
+        publisher = getattr(harness, "publish_session", None)
+        if session_id and callable(publisher):
+            try:
+                published = bool(publisher(cwd, self._session_title))
+            except Exception:
+                get_logger().exception("agent_session_publish_failed")
+        supports_open = bool(getattr(harness, "supports_session_open", lambda: False)())
+        can_open = bool(session_id) and supports_open
+        if session_id and supports_open and not published:
+            get_logger().error("agent_session_publish_skipped")
+        with self._lock:
+            self._session_id = session_id
+            self._can_open_session = can_open
 
     def _remember_task_job_locked(self) -> None:
         if self._history_cleared or self._task_id is None:
@@ -295,6 +356,11 @@ def start_job(
 ) -> dict[str, Any]:
     """启动一次 Agent 任务。"""
     return _RUNNER.start(harness_id, prompt, cwd, task_id, options)
+
+
+def open_recorded_session(task_id: int | None = None) -> dict[str, Any]:
+    """打开某次任务记下的 Agent 会话。"""
+    return _RUNNER.open_session(task_id)
 
 
 def cancel_job() -> dict[str, Any]:

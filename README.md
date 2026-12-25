@@ -189,7 +189,7 @@ How it works:
 2. Open the Today card and choose an agent. The list only shows the ones that can be started on this machine
 3. Click the hand-off button on a task ("交给它"), or press Ctrl+Enter in the bottom composer to send its text straight to the agent
 4. Working folder: if the task's project is linked to a local folder, that folder is used; otherwise you are asked to pick one. You confirm the folder and the prompt before it starts
-5. Progress and results appear in the Today card. A result can be copied, collapsed with `-`, and opened again with `+`. A running job can be cancelled
+5. Progress and results appear in the Today card. A result can be copied, collapsed with `-`, and opened again with `+`. A running job can be cancelled. After a hand-off to Claude Code or WorkBuddy, that session shows up in the agent's own list, and the card can open it with "在 Agent 中打开"
 
 Keep in mind:
 

@@ -30,6 +30,7 @@ class RunOptions:
     model: str = ""
     effort: str = ""
     mode: str = ""
+    session_title: str = ""
 
 
 def chosen_options(options: RunOptions | None) -> RunOptions:
@@ -79,3 +80,19 @@ class AgentHarness(ABC):
     @abstractmethod
     def cancel(self) -> None:
         """终止当前执行中的子进程。"""
+
+    def current_session_id(self) -> str:
+        """返回最近一次执行记下的会话 id；默认没有。"""
+        return ""
+
+    def supports_session_open(self) -> bool:
+        """是否能在该 Agent 自己的界面里打开会话。"""
+        return False
+
+    def publish_session(self, cwd: str, title: str) -> bool:
+        """把最近一次会话登记到 Agent 自己的列表；默认无需登记。"""
+        return False
+
+    def open_session(self, session_id: str, cwd: str) -> str:
+        """在 Agent 界面打开指定会话；成功返回空串，失败返回可展示短句。"""
+        return "这个 Agent 暂不支持打开会话"

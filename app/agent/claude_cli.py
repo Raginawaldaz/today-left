@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
 from app.agent.cli_harness import OUTPUT_FORMAT, CliHarness, find_launch
 from app.agent.harness import MODE_PLAN, RunOptions, chosen_options
+from app.agent.session_publish import reveal_claude_transcript, valid_session_id
+from app.core.logging_setup import get_logger
 
 HARNESS_ID = "claude"
 DISPLAY_NAME = "Claude Code"
@@ -15,6 +18,8 @@ CLI_NAMES = ("claude",)
 WINDOWS_PLATFORM = "win32"
 PERMISSION_MODE = "acceptEdits"
 PLAN_MODE = "plan"
+CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+OPEN_FAILED = "无法在 Claude Code 中打开这次会话"
 INSTALL_HINT = "请安装 Claude Code CLI，然后在终端运行 claude 并完成登录。"
 MISSING_HINT = "未检测到官方 Claude Code CLI。"
 LOGIN_HINT = "Claude Code 未登录或登录已失效，请在终端运行 claude 并完成登录。"
@@ -52,8 +57,47 @@ class ClaudeCliHarness(CliHarness):
             args.extend(["--model", chosen.model])
         if chosen.effort:
             args.extend(["--effort", chosen.effort])
+        title = chosen.session_title.strip()
+        if title:
+            args.extend(["--name", title])
         args.append(prompt)
         return args
+
+    def session_roots(self) -> list[Path]:
+        """Claude 会话写在用户目录下的 projects 里。"""
+        return [Path.home() / ".claude" / "projects"]
+
+    def supports_session_open(self) -> bool:
+        """Claude Code 可用 --resume 打开指定会话。"""
+        return True
+
+    def publish_session(self, cwd: str, title: str) -> bool:
+        """让这次无头会话出现在 Claude Code 的 /resume 列表。"""
+        session_id = self.current_session_id()
+        if not valid_session_id(session_id):
+            return False
+        return reveal_claude_transcript(Path.home(), session_id)
+
+    def open_session(self, session_id: str, cwd: str) -> str:
+        """新开可见控制台，续上指定 Claude 会话。"""
+        if not valid_session_id(session_id):
+            return OPEN_FAILED
+        launch = self.resolve_launch()
+        if launch is None:
+            return self.missing_hint
+        workdir = cwd if Path(cwd).is_dir() else str(Path.home())
+        command = [*launch, "--resume", session_id]
+        try:
+            subprocess.Popen(
+                command,
+                cwd=workdir,
+                shell=False,
+                creationflags=CREATE_NEW_CONSOLE if sys.platform == WINDOWS_PLATFORM else 0,
+            )
+        except OSError:
+            get_logger().error("claude_session_open_failed")
+            return OPEN_FAILED
+        return ""
 
 
 def _cli_candidates() -> tuple[Path, ...]:
