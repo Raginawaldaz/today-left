@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core import db
+from app.agent.file_changes import FileChange
 from app.agent.harness import MODE_AGENT, RunOptions
 from app.agent.job import (
     cancel_job,
@@ -118,6 +119,7 @@ def dispatch_task(
                 resolve_run_options(chosen, options),
                 str(task.get("title") or ""),
             ),
+            on_files=_record_task_files,
         )
         started["cwd"] = workdir
         return started
@@ -152,6 +154,7 @@ def dispatch_prompt(
             workdir,
             options=_with_session_title(resolve_run_options(chosen, options), clean),
             on_success=lambda _result: _record_prompt_done(clean),
+            on_files=_record_task_files,
         )
         started["cwd"] = workdir
         return started
@@ -172,6 +175,19 @@ def _record_prompt_done(text: str) -> int | None:
         return _call_store(write)
     except PetAccessError:
         return None
+
+
+def _record_task_files(task_id: int, changes: list[FileChange]) -> None:
+    """把这次执行新建、修改的文件记到任务上；已退出登录则跳过。"""
+
+    def write() -> None:
+        for change in changes:
+            db.add_task_file(int(task_id), change.path, change.source)
+
+    try:
+        _call_store(write)
+    except PetAccessError:
+        return
 
 
 def select_harness(harness_id: str) -> dict[str, Any]:

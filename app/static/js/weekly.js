@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { openGitRepoBinder } from "./projects.js";
+import { FILE_SOURCE_LABELS, openFolderBinder } from "./projects.js";
 import { $, clear, el, localTodayIso, priorityLabel, showToast } from "./ui.js";
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -15,6 +15,9 @@ const weeklyState = {
   selectedIds: new Set(),
   gitProjects: [],
   selectedCommits: new Set(),
+  selectedFiles: new Set(),
+  readFiles: new Set(),
+  readTaskFiles: new Set(),
   onlyMyCommits: true,
   includeIncomplete: false,
   prompt: "",
@@ -108,10 +111,11 @@ function datesInRange(start, end) {
   return items;
 }
 
-function capsuleLabel(iso, count, gitCount) {
+function capsuleLabel(iso, count, gitCount, fileCount) {
   const date = parseIso(iso);
   const gitText = gitCount ? ` · 提交 ${gitCount}` : "";
-  return `${date.getMonth() + 1}/${date.getDate()} 周${WEEKDAYS[date.getDay()].slice(1)} · ${count}${gitText}`;
+  const fileText = fileCount ? ` · 文件 ${fileCount}` : "";
+  return `${date.getMonth() + 1}/${date.getDate()} 周${WEEKDAYS[date.getDay()].slice(1)} · ${count}${gitText}${fileText}`;
 }
 
 function exportFileName() {
@@ -124,17 +128,24 @@ function commitKey(projectId, hash) {
   return `${projectId}:${hash}`;
 }
 
+function fileKey(projectId, rel) {
+  return `${projectId}:${rel}`;
+}
+
+// “无项目”在任务里是 null，在关联文件夹接口里是 0，这里统一成同一个分组
 function groupedItems() {
   const groups = [];
   const index = new Map();
   const ensure = (projectId, name) => {
-    const key = projectId == null ? `none:${name}` : `id:${projectId}`;
+    const pid = projectId || null;
+    const key = pid == null ? "none" : `id:${pid}`;
     if (!index.has(key)) {
       index.set(key, groups.length);
       groups.push({
         key,
-        projectId,
-        name,
+        projectId: pid,
+        apiId: pid == null ? 0 : pid,
+        name: pid == null ? "无项目" : name,
         tasks: [],
         git: null,
       });
@@ -142,13 +153,12 @@ function groupedItems() {
     return groups[index.get(key)];
   };
   for (const task of weeklyState.tasks) {
-    const name = task.project_name || "无项目";
-    ensure(task.project_id, name).tasks.push(task);
+    ensure(task.project_id, task.project_name || "无项目").tasks.push(task);
   }
   for (const project of weeklyState.gitProjects) {
     const group = ensure(project.project_id, project.project_name || "无项目");
     group.git = project;
-    group.name = project.project_name || group.name;
+    if (group.projectId != null) group.name = project.project_name || group.name;
   }
   return groups;
 }
@@ -176,6 +186,51 @@ function allCommitKeys() {
     }
   }
   return keys;
+}
+
+function allFileKeys() {
+  const keys = [];
+  for (const project of weeklyState.gitProjects) {
+    for (const file of project.files || []) {
+      keys.push(fileKey(project.project_id, file.rel));
+    }
+  }
+  return keys;
+}
+
+function selectedFolderFiles() {
+  const grouped = [];
+  for (const project of weeklyState.gitProjects) {
+    const picked = (project.files || [])
+      .filter((file) => weeklyState.selectedFiles.has(fileKey(project.project_id, file.rel)));
+    if (!picked.length) continue;
+    grouped.push({
+      project_id: project.project_id,
+      paths: picked.map((file) => file.rel),
+      read_paths: picked
+        .filter((file) => weeklyState.readFiles.has(fileKey(project.project_id, file.rel)))
+        .map((file) => file.rel),
+    });
+  }
+  return grouped;
+}
+
+function selectedTaskFileReads() {
+  const wanted = new Set(selectedTaskIds());
+  const ids = [];
+  for (const task of weeklyState.tasks) {
+    if (!wanted.has(task.id)) continue;
+    for (const file of task.files || []) {
+      if (weeklyState.readTaskFiles.has(file.id)) ids.push(file.id);
+    }
+  }
+  return ids;
+}
+
+function hasReadableFiles() {
+  const inTasks = weeklyState.tasks.some((task) => (task.files || []).some((file) => file.readable));
+  const inFolders = weeklyState.gitProjects.some((project) => (project.files || []).some((file) => file.readable));
+  return inTasks || inFolders;
 }
 
 async function loadDateIndex() {
@@ -211,6 +266,7 @@ function applyPreset(preset) {
 async function reloadTasks(resetSelection = true) {
   const previousTasks = new Set(weeklyState.selectedIds);
   const previousCommits = new Set(weeklyState.selectedCommits);
+  const previousFiles = new Set(weeklyState.selectedFiles);
   const payload = await api.weeklyReportTasks({
     dates: weeklyState.selectedDates,
     include_incomplete: weeklyState.includeIncomplete,
@@ -221,8 +277,12 @@ async function reloadTasks(resetSelection = true) {
   if (resetSelection) {
     weeklyState.selectedIds = new Set(weeklyState.tasks.map((task) => task.id));
     weeklyState.selectedCommits = new Set(allCommitKeys());
+    weeklyState.selectedFiles = new Set(allFileKeys());
+    weeklyState.readFiles = new Set();
+    weeklyState.readTaskFiles = new Set();
     return;
   }
+  weeklyState.selectedFiles = new Set(allFileKeys().filter((key) => previousFiles.has(key)));
   weeklyState.selectedIds = new Set(
     weeklyState.tasks.filter((task) => previousTasks.has(task.id)).map((task) => task.id),
   );
@@ -286,14 +346,14 @@ function renderToolbar() {
   const rangeDays = new Set(datesInRange(weeklyState.rangeStart, weeklyState.rangeEnd));
   const visible = weeklyState.dateCounts.filter((item) => rangeDays.has(item.date));
   if (!visible.length) {
-    capsules.append(el("p", { className: "muted", text: "这个范围内还没有完成记录或 Git 提交。" }));
+    capsules.append(el("p", { className: "muted", text: "这个范围内还没有完成记录、提交或文件改动。" }));
   }
   for (const item of visible) {
     const on = weeklyState.selectedDates.includes(item.date);
     capsules.append(el("button", {
       className: `date-chip${on ? " is-on" : ""}`,
       type: "button",
-      text: capsuleLabel(item.date, item.count, item.git_count || 0),
+      text: capsuleLabel(item.date, item.count, item.git_count || 0, item.file_count || 0),
       onClick: async () => {
         if (weeklyState.selectedDates.includes(item.date)) {
           weeklyState.selectedDates = weeklyState.selectedDates.filter((day) => day !== item.date);
@@ -322,16 +382,27 @@ function renderTaskPanel() {
     el("span", { text: "仅看我的提交" }),
   ]));
   const groups = groupedItems();
-  const hasContent = groups.some((group) => group.tasks.length || (group.git && ((group.git.commits || []).length || group.git.warning)));
+  const hasContent = groups.some((group) => group.tasks.length || (group.git && (
+    (group.git.commits || []).length || (group.git.files || []).length || group.git.warning
+  )));
+  if (hasContent && hasReadableFiles()) {
+    card.append(el("p", {
+      className: "muted weekly-git-label",
+      text: "文件默认只用文件名。勾选“读取内容”的 Word、Excel、PPT、文本文件，其文字摘录会随周报材料发给当前 AI。",
+    }));
+  }
   if (!hasContent) {
     card.append(el("div", { className: "empty" }, [
       el("strong", { text: "没有可总结的完成事项" }),
-      el("p", { text: "换一个日期范围，或先在今日页勾选完成。若项目已关联仓库，对应日期的提交也会出现在这里。" }),
+      el("p", { text: "换一个日期范围，或先在今日页勾选完成。给项目或“无项目”关联文件夹后，对应日期里新建、修改的文件（Git 仓库则是提交）也会出现在这里。" }),
     ]));
   } else {
     for (const group of groups) {
       card.append(renderGroup(group));
     }
+  }
+  if (!groups.some((group) => group.projectId == null)) {
+    card.append(renderUnassignedBindRow());
   }
   const incomplete = el("input", { type: "checkbox" });
   incomplete.checked = weeklyState.includeIncomplete;
@@ -346,12 +417,50 @@ function renderTaskPanel() {
   return card;
 }
 
+async function openGroupBinder(group) {
+  const refresh = async () => {
+    await refreshTasksAndRender();
+  };
+  if (group.projectId == null) {
+    const current = await api.unassignedFolder();
+    openFolderBinder(current.path, (path) => api.saveUnassignedFolder(path), refresh);
+    return;
+  }
+  const projects = await api.projects(true);
+  const project = projects.find((item) => item.id === group.projectId);
+  if (!project) {
+    showToast("项目不存在");
+    return;
+  }
+  openFolderBinder(
+    project.git_repo_path,
+    (path) => api.updateProject(project.id, { git_repo_path: path }),
+    refresh,
+  );
+}
+
+function renderUnassignedBindRow() {
+  return el("div", { className: "weekly-unassigned-bind" }, [
+    el("span", { className: "muted", text: "没有归入项目的内容，也可以关联一个文件夹" }),
+    el("button", {
+      className: "btn btn-ghost weekly-bind-btn",
+      type: "button",
+      text: "关联文件夹",
+      onClick: () => openGroupBinder({ projectId: null }),
+    }),
+  ]);
+}
+
 function renderGroup(group) {
   const wrap = el("div", { className: "weekly-group" });
-  const commitKeys = ((group.git && group.git.commits) || []).map((commit) => commitKey(group.projectId, commit.hash));
+  const commitKeys = ((group.git && group.git.commits) || []).map((commit) => commitKey(group.apiId, commit.hash));
+  const fileKeys = ((group.git && group.git.files) || []).map((file) => fileKey(group.apiId, file.rel));
   const allTasksOn = group.tasks.every((task) => weeklyState.selectedIds.has(task.id));
   const allCommitsOn = commitKeys.every((key) => weeklyState.selectedCommits.has(key));
-  const allOn = (group.tasks.length || commitKeys.length) ? allTasksOn && allCommitsOn : false;
+  const allFilesOn = fileKeys.every((key) => weeklyState.selectedFiles.has(key));
+  const allOn = (group.tasks.length || commitKeys.length || fileKeys.length)
+    ? allTasksOn && allCommitsOn && allFilesOn
+    : false;
   const box = el("input", { type: "checkbox" });
   box.checked = allOn;
   box.addEventListener("change", () => {
@@ -363,9 +472,13 @@ function renderGroup(group) {
       if (box.checked) weeklyState.selectedCommits.add(key);
       else weeklyState.selectedCommits.delete(key);
     }
+    for (const key of fileKeys) {
+      if (box.checked) weeklyState.selectedFiles.add(key);
+      else weeklyState.selectedFiles.delete(key);
+    }
     renderWeeklyPage();
   });
-  const bindLabel = group.git && group.git.git_repo_path ? "已关联" : "关联仓库";
+  const bindLabel = group.git && group.git.git_repo_path ? "已关联" : "关联文件夹";
   const collapsed = weeklyState.collapsedGroups.has(group.key);
   const toggle = el("button", {
     className: `weekly-group-toggle${collapsed ? "" : " is-open"}`,
@@ -384,24 +497,12 @@ function renderGroup(group) {
     el("strong", { text: group.name }),
     el("span", { className: "count muted", text: `${group.tasks.length} 件` }),
   ];
-  if (group.projectId) {
-    headChildren.push(el("button", {
-      className: "btn btn-ghost weekly-bind-btn",
-      type: "button",
-      text: bindLabel,
-      onClick: async () => {
-        const projects = await api.projects(true);
-        const project = projects.find((item) => item.id === group.projectId);
-        if (!project) {
-          showToast("项目不存在");
-          return;
-        }
-        openGitRepoBinder(project, async () => {
-          await refreshTasksAndRender();
-        });
-      },
-    }));
-  }
+  headChildren.push(el("button", {
+    className: "btn btn-ghost weekly-bind-btn",
+    type: "button",
+    text: bindLabel,
+    onClick: () => openGroupBinder(group).catch((error) => showToast(error.message || "操作失败")),
+  }));
   wrap.append(el("div", { className: "weekly-group-head" }, headChildren));
   const body = el("div", { className: `weekly-group-body${collapsed ? " hidden" : ""}` });
   if (group.git && group.git.warning) {
@@ -410,10 +511,21 @@ function renderGroup(group) {
   for (const task of group.tasks) body.append(renderWeeklyTask(task));
   if (group.git && (group.git.commits || []).length) {
     body.append(el("div", { className: "weekly-git-label muted", text: "Git 提交" }));
-    for (const commit of group.git.commits) body.append(renderWeeklyCommit(group.projectId, commit));
+    for (const commit of group.git.commits) body.append(renderWeeklyCommit(group.apiId, commit));
+  }
+  if (group.git && (group.git.files || []).length) {
+    body.append(el("div", { className: "weekly-git-label muted", text: "文件夹里新建、修改的文件" }));
+    for (const file of group.git.files) body.append(renderWeeklyFile(group.apiId, file));
   }
   wrap.append(body);
   return wrap;
+}
+
+function readContentToggle(checked, onChange) {
+  const box = el("input", { type: "checkbox" });
+  box.checked = checked;
+  box.addEventListener("change", () => onChange(box.checked));
+  return el("label", { className: "weekly-read-toggle muted" }, [box, el("span", { text: "读取内容" })]);
 }
 
 function renderWeeklyTask(task) {
@@ -426,12 +538,58 @@ function renderWeeklyTask(task) {
   });
   const meta = [priorityLabel(task.priority)];
   if (task.completed_date) meta.push(task.completed_date);
-  const body = [
+  const main = [
     el("div", { className: "weekly-task-title", text: task.title }),
     el("div", { className: "weekly-task-meta", text: meta.join(" · ") }),
   ];
-  if (task.detail) body.push(el("div", { className: "weekly-task-meta", text: task.detail }));
-  return el("label", { className: "weekly-task" }, [box, el("div", {}, body)]);
+  if (task.detail) main.push(el("div", { className: "weekly-task-meta", text: task.detail }));
+  const mainNode = el("div", { className: "weekly-task-main" }, main);
+  mainNode.addEventListener("click", () => box.click());
+  const body = [mainNode];
+  for (const file of task.files || []) body.push(renderTaskFile(file));
+  return el("div", { className: "weekly-task" }, [box, el("div", {}, body)]);
+}
+
+function renderTaskFile(file) {
+  const row = el("div", { className: "weekly-file-row" }, [
+    el("span", { className: "weekly-file-name", text: file.name }),
+    el("span", { className: "muted", text: FILE_SOURCE_LABELS[file.source] || "" }),
+  ]);
+  if (file.readable) {
+    row.append(readContentToggle(weeklyState.readTaskFiles.has(file.id), (on) => {
+      if (on) weeklyState.readTaskFiles.add(file.id);
+      else weeklyState.readTaskFiles.delete(file.id);
+    }));
+  }
+  return row;
+}
+
+function renderWeeklyFile(projectId, file) {
+  const key = fileKey(projectId, file.rel);
+  const box = el("input", { type: "checkbox" });
+  box.checked = weeklyState.selectedFiles.has(key);
+  box.addEventListener("change", () => {
+    if (box.checked) weeklyState.selectedFiles.add(key);
+    else weeklyState.selectedFiles.delete(key);
+    renderWeeklyPage();
+  });
+  const where = file.rel !== file.name ? ` · ${file.rel}` : "";
+  const main = el("div", { className: "weekly-task-main" }, [
+    el("div", { className: "weekly-task-title", text: file.name }),
+    el("div", {
+      className: "weekly-task-meta",
+      text: `${file.date} · ${FILE_SOURCE_LABELS[file.kind] || "修改"}${where}`,
+    }),
+  ]);
+  main.addEventListener("click", () => box.click());
+  const body = [main];
+  if (file.readable) {
+    body.push(readContentToggle(weeklyState.readFiles.has(key), (on) => {
+      if (on) weeklyState.readFiles.add(key);
+      else weeklyState.readFiles.delete(key);
+    }));
+  }
+  return el("div", { className: "weekly-task weekly-commit" }, [box, el("div", {}, body)]);
 }
 
 function renderWeeklyCommit(projectId, commit) {
@@ -655,8 +813,9 @@ async function copyPlainText(text, source) {
 async function generate(mode) {
   const ids = selectedTaskIds();
   const gitCommits = selectedGitCommits();
-  if (!ids.length && !gitCommits.length) {
-    showToast("请先勾选要总结的事项或 Git 提交");
+  const folderFiles = selectedFolderFiles();
+  if (!ids.length && !gitCommits.length && !folderFiles.length) {
+    showToast("请先勾选要总结的事项、提交或文件");
     return;
   }
   if (mode === "ai" && !weeklyState.aiReady) {
@@ -676,6 +835,8 @@ async function generate(mode) {
     task_ids: ids,
     include_incomplete: weeklyState.includeIncomplete,
     git_commits: gitCommits,
+    folder_files: folderFiles,
+    task_file_read_ids: selectedTaskFileReads(),
     dates: weeklyState.selectedDates,
     only_my_commits: weeklyState.onlyMyCommits,
     mode,
@@ -763,6 +924,9 @@ export function resetWeeklyReportPage() {
   weeklyState.selectedIds = new Set();
   weeklyState.gitProjects = [];
   weeklyState.selectedCommits = new Set();
+  weeklyState.selectedFiles = new Set();
+  weeklyState.readFiles = new Set();
+  weeklyState.readTaskFiles = new Set();
   weeklyState.onlyMyCommits = true;
   weeklyState.includeIncomplete = false;
   weeklyState.prompt = "";

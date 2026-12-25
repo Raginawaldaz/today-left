@@ -104,17 +104,17 @@ function taskGroup(title, items, handlers) {
   return section;
 }
 
-function desktopFolderApi() {
-  const chooser = window.pywebview && window.pywebview.api && window.pywebview.api.choose_git_repo_directory;
-  return typeof chooser === "function" ? chooser : null;
+function desktopMethod(name) {
+  const method = window.pywebview && window.pywebview.api && window.pywebview.api[name];
+  return typeof method === "function" ? method : null;
 }
 
-async function resolveDesktopFolderApi() {
-  const ready = desktopFolderApi();
+export async function resolveDesktopMethod(name) {
+  const ready = desktopMethod(name);
   if (ready) return ready;
   if (!window.pywebview) return null;
   await new Promise((resolve) => {
-    if (desktopFolderApi()) {
+    if (desktopMethod(name)) {
       resolve();
       return;
     }
@@ -124,13 +124,13 @@ async function resolveDesktopFolderApi() {
       resolve();
     }, { once: true });
   });
-  return desktopFolderApi();
+  return desktopMethod(name);
 }
 
 export async function pickGitRepoFolder(pathInput) {
-  const chooser = await resolveDesktopFolderApi();
+  const chooser = await resolveDesktopMethod("choose_git_repo_directory");
   if (!chooser) {
-    showToast("当前环境请手动粘贴仓库路径");
+    showToast("当前环境请手动粘贴文件夹路径");
     return;
   }
   try {
@@ -150,7 +150,7 @@ export function gitRepoFields(project) {
   const pathInput = el("input", {
     type: "text",
     maxlength: "1000",
-    placeholder: "粘贴本地 Git 仓库文件夹路径",
+    placeholder: "粘贴或选择存放工作文件的文件夹路径",
     autocomplete: "off",
   });
   pathInput.value = project && project.git_repo_path ? project.git_repo_path : "";
@@ -163,21 +163,22 @@ export function gitRepoFields(project) {
       onClick: () => pickGitRepoFolder(pathInput),
     }),
   ]);
-  return { pathInput, node: field("关联本地仓库（可选）", row) };
+  return { pathInput, node: field("关联本地文件夹（可选）", row) };
 }
 
-export function openGitRepoBinder(project, onSaved) {
+// save(path) 负责把路径写到后端；传空字符串表示解除关联
+export function openFolderBinder(currentPath, save, onSaved) {
   const pathInput = el("input", {
     type: "text",
     maxlength: "1000",
-    placeholder: "粘贴本地 Git 仓库文件夹路径",
+    placeholder: "粘贴或选择存放工作文件的文件夹路径",
     autocomplete: "off",
   });
-  pathInput.value = project.git_repo_path || "";
-  openDrawer(project.git_repo_path ? "已关联仓库" : "关联仓库", [
+  pathInput.value = currentPath || "";
+  openDrawer(currentPath ? "已关联文件夹" : "关联文件夹", [
     el("p", {
       className: "muted",
-      text: "只保存本机文件夹路径，不会复制仓库。桌面窗口可直接选择文件夹，浏览器模式请手动粘贴路径。",
+      text: "选一个放工作文件的文件夹，比如存放文档、表格的目录。周报会列出所选日期里新建或修改过的文件，只保存本机路径，不会复制文件。如果它是 Git 仓库，则改为读取提交记录。桌面窗口可直接选择文件夹，浏览器模式请手动粘贴路径。",
     }),
     el("div", { className: "git-bind-row" }, [
       pathInput,
@@ -196,10 +197,10 @@ export function openGitRepoBinder(project, onSaved) {
       text: "解除关联",
       onClick: async () => {
         try {
-          await api.updateProject(project.id, { git_repo_path: "" });
+          await save("");
           closeDrawer();
           if (onSaved) await onSaved();
-          showToast("已解除仓库关联");
+          showToast("已解除文件夹关联");
         } catch (error) {
           showToast(error.message || "解除失败");
         }
@@ -211,10 +212,10 @@ export function openGitRepoBinder(project, onSaved) {
       text: "保存",
       onClick: async () => {
         try {
-          await api.updateProject(project.id, { git_repo_path: pathInput.value.trim() });
+          await save(pathInput.value.trim());
           closeDrawer();
           if (onSaved) await onSaved();
-          showToast(pathInput.value.trim() ? "已关联仓库" : "已解除仓库关联");
+          showToast(pathInput.value.trim() ? "已关联文件夹" : "已解除文件夹关联");
         } catch (error) {
           showToast(error.message || "保存失败");
         }
@@ -286,6 +287,110 @@ async function removeProject(project, handlers) {
     handlers.openProject(restored.id);
     await handlers.refresh();
   });
+}
+
+export const FILE_SOURCE_LABELS = { created: "新建", modified: "修改", manual: "手动关联" };
+
+async function pickTaskFiles() {
+  const chooser = await resolveDesktopMethod("choose_task_files");
+  if (!chooser) return null;
+  try {
+    const result = await chooser();
+    if (result && result.cancelled) return [];
+    if (!result || !result.ok) {
+      showToast("选择文件失败");
+      return [];
+    }
+    return result.paths || [];
+  } catch (_error) {
+    showToast("选择文件失败");
+    return [];
+  }
+}
+
+function taskFilesSection(task) {
+  const list = el("div", { className: "task-file-list" });
+  const pathInput = el("input", {
+    type: "text",
+    maxlength: "1000",
+    placeholder: "粘贴文件路径，或点“选择文件”",
+    autocomplete: "off",
+  });
+  const refresh = async () => {
+    clear(list);
+    let files = [];
+    try {
+      files = await api.taskFiles(task.id);
+    } catch (error) {
+      showToast(error.message || "读取关联文件失败");
+    }
+    if (!files.length) {
+      list.append(el("p", { className: "muted", text: "还没有关联文件。交给 Agent 执行时，新建或修改的文件会自动记在这里。" }));
+    }
+    for (const item of files) {
+      const meta = `${FILE_SOURCE_LABELS[item.source] || ""}${item.exists ? "" : " · 文件已不存在"}`;
+      list.append(el("div", { className: "task-file-item" }, [
+        el("div", { className: "task-file-name" }, [
+          el("strong", { text: item.name }),
+          el("span", { className: "muted", text: meta }),
+        ]),
+        el("button", {
+          className: "btn btn-ghost",
+          type: "button",
+          text: "移除",
+          title: "只移除记录，不会删除电脑上的文件",
+          onClick: async () => {
+            try {
+              await api.removeTaskFile(task.id, item.id);
+              await refresh();
+            } catch (error) {
+              showToast(error.message || "移除失败");
+            }
+          },
+        }),
+      ]));
+    }
+  };
+  const addPath = async (path) => {
+    try {
+      await api.addTaskFile(task.id, path);
+      return true;
+    } catch (error) {
+      showToast(error.message || "添加失败");
+      return false;
+    }
+  };
+  const pickButton = el("button", {
+    className: "btn btn-ghost",
+    type: "button",
+    text: "选择文件",
+    onClick: async () => {
+      const paths = await pickTaskFiles();
+      if (paths === null) {
+        showToast("当前环境请手动粘贴文件路径");
+        return;
+      }
+      for (const path of paths) await addPath(path);
+      await refresh();
+    },
+  });
+  const addButton = el("button", {
+    className: "btn btn-ghost",
+    type: "button",
+    text: "添加",
+    onClick: async () => {
+      const path = pathInput.value.trim();
+      if (!path) return;
+      if (await addPath(path)) pathInput.value = "";
+      await refresh();
+    },
+  });
+  refresh();
+  return el("div", { className: "field task-files" }, [
+    el("label", { text: "关联文件（添加和移除立即生效）" }),
+    list,
+    el("div", { className: "git-bind-row" }, [pathInput, pickButton, addButton]),
+  ]);
 }
 
 export async function openTaskEditor(task, handlers) {
@@ -376,6 +481,7 @@ export async function openTaskEditor(task, handlers) {
     field("截止时间", dueTime),
   ];
   if (task) {
+    body.push(taskFilesSection(task));
     const dates = el("div", { className: "task-dates" }, [
       el("p", { text: `创建日 ${formatStampDate(task.created_at)}` }),
     ]);
