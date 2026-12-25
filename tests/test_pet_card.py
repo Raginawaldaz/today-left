@@ -6,6 +6,7 @@ import time
 from datetime import date
 
 from app.agent.job import (
+    STATUS_FAILED,
     STATUS_RUNNING,
     STATUS_SUCCEEDED,
     job_snapshot,
@@ -122,10 +123,40 @@ def test_card_dispatch_prompt_needs_workdir(client, tmp_path) -> None:
     assert started["ok"] is True
     snap = _wait_job()
     assert snap["status"] == STATUS_SUCCEEDED
-    assert snap["task_id"] is None
     assert fake.runs
+    done = api.snapshot()["done_today"]
+    assert [item["title"] for item in done] == ["整理目录"]
+    assert snap["task_id"] == done[0]["id"]
+    assert done[0]["due_date"] == date.today().isoformat()
     status = api.agent_status()
-    assert status["task_jobs"] == {}
+    assert status["task_jobs"][str(done[0]["id"])]["result"]
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_prompt_splits_long_text_into_title_and_detail(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    api, _calls = _api()
+    text = "第一行标题\n第二行说明"
+    assert api.dispatch_prompt(text, str(tmp_path), "fake")["ok"] is True
+    _wait_job()
+    done = api.snapshot()["done_today"]
+    assert done[0]["title"] == "第一行标题"
+    assert done[0]["detail"] == text
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_prompt_failure_is_not_recorded(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness(error="执行失败")])
+    api, _calls = _api()
+    assert api.dispatch_prompt("会失败的事", str(tmp_path), "fake")["ok"] is True
+    snap = _wait_job()
+    assert snap["status"] == STATUS_FAILED
+    assert snap["task_id"] is None
+    assert api.snapshot()["done_today"] == []
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
 

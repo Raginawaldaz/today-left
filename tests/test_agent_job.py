@@ -120,6 +120,41 @@ def test_prompt_job_has_no_task_id(tmp_path) -> None:
     assert task_jobs_snapshot() == {}
 
 
+def test_on_success_binds_job_to_recorded_task(tmp_path) -> None:
+    fake = FakeHarness(result="做完了")
+    set_harnesses_for_tests([fake])
+    seen: list[str] = []
+
+    def record(result: str) -> int:
+        seen.append(result)
+        return 77
+
+    start_job("fake", "临时指令", str(tmp_path), on_success=record)
+    snap = _wait_done()
+    assert seen == ["做完了"]
+    assert snap["task_id"] == 77
+    assert task_jobs_snapshot()["77"]["result"] == "做完了"
+
+
+def test_on_success_skipped_on_failure_and_errors_are_contained(tmp_path) -> None:
+    set_harnesses_for_tests([FakeHarness(error="执行失败")])
+    calls: list[str] = []
+    start_job("fake", "做事", str(tmp_path), on_success=lambda r: calls.append(r))
+    assert _wait_done()["status"] == STATUS_FAILED
+    assert calls == []
+
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness(result="好")])
+
+    def boom(_result: str) -> int:
+        raise RuntimeError("记账失败")
+
+    start_job("fake", "做事", str(tmp_path), on_success=boom)
+    snap = _wait_done()
+    assert snap["status"] == STATUS_SUCCEEDED
+    assert snap["task_id"] is None
+
+
 def test_clear_task_jobs_hides_history(tmp_path) -> None:
     fake = FakeHarness(result="做完了")
     set_harnesses_for_tests([fake])
