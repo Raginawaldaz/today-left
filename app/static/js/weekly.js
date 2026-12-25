@@ -20,9 +20,37 @@ const weeklyState = {
   prompt: "",
   savedPrompt: "",
   output: "",
-  llmConfigured: false,
+  aiReady: false,
+  aiNote: "",
+  aiLabel: "",
+  aiViaAgent: false,
+  busy: false,
+  busyStart: 0,
   collapsedGroups: new Set(),
 };
+
+let weeklyBusyTimer = null;
+
+function busyText() {
+  const seconds = Math.floor((Date.now() - weeklyState.busyStart) / 1000);
+  return `正在让 ${weeklyState.aiLabel} 整理，已等待 ${seconds} 秒，可以随时取消…`;
+}
+
+function startBusy() {
+  weeklyState.busy = true;
+  weeklyState.busyStart = Date.now();
+  window.clearInterval(weeklyBusyTimer);
+  weeklyBusyTimer = window.setInterval(() => {
+    const line = document.querySelector(".weekly-ai-status");
+    if (line) line.textContent = busyText();
+  }, 1000);
+}
+
+function stopBusy() {
+  weeklyState.busy = false;
+  window.clearInterval(weeklyBusyTimer);
+  weeklyBusyTimer = null;
+}
 
 let weeklyAbort = null;
 let weeklyGeneration = 0;
@@ -160,7 +188,10 @@ async function loadDateIndex() {
   weeklyState.savedPrompt = payload.weekly_report_prompt || "";
   if (!weeklyState.prompt) weeklyState.prompt = weeklyState.savedPrompt;
   const settings = await api.settings();
-  weeklyState.llmConfigured = Boolean(settings.llm_configured);
+  weeklyState.aiReady = Boolean(settings.ai_ready);
+  weeklyState.aiNote = settings.ai_note || "";
+  weeklyState.aiLabel = settings.ai_label || "";
+  weeklyState.aiViaAgent = settings.ai_source === "agent";
 }
 
 function applyPreset(preset) {
@@ -472,20 +503,34 @@ function renderOutputPanel() {
   promptBox.append(promptInput);
   card.append(promptBox);
 
-  card.append(el("div", { className: "weekly-actions" }, [
-    el("button", {
-      className: "btn btn-primary",
-      type: "button",
-      text: "AI 生成周报",
-      onClick: () => generate("ai"),
-    }),
-    el("button", {
+  const aiButton = el("button", {
+    className: "btn btn-primary",
+    type: "button",
+    text: "AI 生成周报",
+    onClick: () => generate("ai"),
+  });
+  const plainButton = el("button", {
+    className: "btn btn-ghost",
+    type: "button",
+    text: "整理原始清单（不调 AI）",
+    onClick: () => generate("plain"),
+  });
+  aiButton.disabled = weeklyState.busy;
+  plainButton.disabled = weeklyState.busy;
+  const actions = [aiButton, plainButton];
+  if (weeklyState.busy) {
+    actions.push(el("button", {
       className: "btn btn-ghost",
       type: "button",
-      text: "整理原始清单（不调 AI）",
-      onClick: () => generate("plain"),
-    }),
-  ]));
+      text: "取消生成",
+      onClick: cancelGenerate,
+    }));
+  }
+  card.append(el("div", { className: "weekly-actions" }, actions));
+  const aiStatus = weeklyState.busy
+    ? busyText()
+    : (weeklyState.aiViaAgent && weeklyState.aiReady ? `AI 周报由 ${weeklyState.aiLabel} 只读生成。` : "");
+  if (aiStatus) card.append(el("p", { className: "muted weekly-ai-status", text: aiStatus }));
 
   const output = el("textarea", { className: "weekly-output", placeholder: "生成后的纯文本会出现在这里，可直接修改。" });
   output.value = weeklyState.output;
@@ -614,8 +659,8 @@ async function generate(mode) {
     showToast("请先勾选要总结的事项或 Git 提交");
     return;
   }
-  if (mode === "ai" && !weeklyState.llmConfigured) {
-    showToast("还没有配置 LLM，请先到设置页填写接口信息");
+  if (mode === "ai" && !weeklyState.aiReady) {
+    showToast(weeklyState.aiNote || "还没有配置 LLM，请先到设置页填写接口信息");
     return;
   }
   if (weeklyAbort) weeklyAbort.abort();
@@ -623,6 +668,10 @@ async function generate(mode) {
   const token = weeklyGeneration;
   const controller = new AbortController();
   weeklyAbort = controller;
+  if (mode === "ai") {
+    startBusy();
+    renderWeeklyPage();
+  }
   const payload = {
     task_ids: ids,
     include_incomplete: weeklyState.includeIncomplete,
@@ -642,8 +691,26 @@ async function generate(mode) {
     if (generateRequestStale(token, controller) || error.name === "AbortError") return;
     showToast(error.message || "生成失败");
   } finally {
-    if (weeklyAbort === controller) weeklyAbort = null;
+    if (weeklyAbort === controller) {
+      weeklyAbort = null;
+      if (weeklyState.busy) {
+        stopBusy();
+        renderWeeklyPage();
+      }
+    }
   }
+}
+
+function cancelGenerate() {
+  if (weeklyAbort) {
+    weeklyAbort.abort();
+    weeklyAbort = null;
+  }
+  weeklyGeneration += 1;
+  if (weeklyState.aiViaAgent) api.aiCancel().catch(() => {});
+  stopBusy();
+  renderWeeklyPage();
+  showToast("已取消生成");
 }
 
 async function refreshTasksAndRender(resetSelection = true) {
@@ -701,6 +768,10 @@ export function resetWeeklyReportPage() {
   weeklyState.prompt = "";
   weeklyState.savedPrompt = "";
   weeklyState.output = "";
-  weeklyState.llmConfigured = false;
+  weeklyState.aiReady = false;
+  weeklyState.aiNote = "";
+  weeklyState.aiLabel = "";
+  weeklyState.aiViaAgent = false;
+  stopBusy();
   weeklyState.collapsedGroups = new Set();
 }

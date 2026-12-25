@@ -11,6 +11,7 @@ from app.agent.dispatch import (
     cancel_agent,
     dispatch_prompt,
     dispatch_task,
+    open_agent_session,
     prepare_task,
     select_harness,
     select_run_options as save_run_options,
@@ -156,3 +157,15 @@ class PetCardApi:
     def cancel_agent(self) -> dict[str, Any]:
         """取消当前 Agent 任务。"""
         return cancel_agent()
+
+    def open_agent_session(self, task_id: int | None = None) -> dict[str, Any]:
+        """在对应 Agent 界面打开这次会话。"""
+        if task_id is None or task_id == "":
+            return open_agent_session(None)
+        try:
+            wanted = int(task_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "detail": "任务无效"}
+        if wanted <= 0:
+            return open_agent_session(None)
+        return open_agent_session(wanted)

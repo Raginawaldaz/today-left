@@ -138,7 +138,7 @@ function fillChoiceSelect(select, items, selected, followDefault) {
   if (followDefault) {
     const option = document.createElement("option");
     option.value = "";
-    option.textContent = "跟随默认";
+    option.textContent = "default";
     select.append(option);
   }
   for (const item of items || []) {
@@ -293,6 +293,7 @@ function fillStatusPanel(panel, job, key) {
   const cancel = panel.querySelector(".status-cancel");
   const expand = panel.querySelector(".status-expand");
   const copy = panel.querySelector(".status-copy");
+  const openBtn = panel.querySelector(".status-open");
   const collapse = panel.querySelector(".status-collapse");
   const collapsed = collapsedJobs.has(key);
   const resultExpanded = expandedResults.has(key);
@@ -307,6 +308,7 @@ function fillStatusPanel(panel, job, key) {
   const hasResult = Boolean(job.result);
   expand.hidden = !hasResult;
   copy.hidden = !hasResult;
+  if (openBtn) openBtn.hidden = !job.can_open_session;
   expand.textContent = resultExpanded ? "收起结果" : "展开结果";
   cancel.hidden = job.status !== "running";
   collapse.textContent = collapsed ? "+" : "-";
@@ -330,12 +332,31 @@ function bindStatusPanel(panel, key) {
   panel.querySelector(".status-copy").addEventListener("click", async () => {
     await copyResultText(panel.querySelector(".status-result").textContent || "", panel.querySelector(".status-copy"));
   });
+  const openBtn = panel.querySelector(".status-open");
+  if (openBtn) {
+    openBtn.addEventListener("click", async () => {
+      await openAgentSession(key, openBtn);
+    });
+  }
   panel.querySelector(".status-cancel").addEventListener("click", async () => {
     const client = api();
     if (!client) return;
     await client.cancel_agent();
     await refreshAgent();
   });
+}
+
+async function openAgentSession(key, button) {
+  const client = api();
+  if (!client || typeof client.open_agent_session !== "function") return;
+  const taskId = key.startsWith("task:") ? Number(key.slice(5)) : 0;
+  const result = await client.open_agent_session(taskId);
+  if (result && result.ok) return;
+  const previous = button.textContent;
+  button.textContent = (result && result.detail) || "无法打开";
+  setTimeout(() => {
+    button.textContent = previous;
+  }, 1600);
 }
 
 function buildTaskStatusPanel(job, key) {
@@ -351,6 +372,7 @@ function buildTaskStatusPanel(job, key) {
     <div class="status-actions">
       <button type="button" class="ghost status-expand" hidden>展开结果</button>
       <button type="button" class="ghost status-copy" hidden>复制结果</button>
+      <button type="button" class="ghost status-open" hidden>在 Agent 中打开</button>
     </div>
   `;
   fillStatusPanel(panel, job, key);

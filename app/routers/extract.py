@@ -5,12 +5,13 @@ from __future__ import annotations
 import base64
 
 from fastapi import APIRouter, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from app.core import db
 from app.core.schemas import ExtractDraft, ExtractRequest, ImportRequest
-from app.services.llm import LLMError, extract_from_text
-from app.core.settings import llm_ready, load_settings
+from app.services.llm import LLMError, extract_from_text, vision_unsupported_detail
+from app.core.settings import public_settings
 
 router = APIRouter(tags=["extract"])
 
@@ -25,8 +26,9 @@ MAX_IMAGES = 4
 
 
 def _draft_response(text: str, images: list[tuple[str, str]]) -> dict:
-    if not llm_ready():
-        raise HTTPException(status_code=400, detail="还没有配置 LLM，请先到设置页填写接口信息")
+    status = public_settings()
+    if not status["ai_ready"]:
+        raise HTTPException(status_code=400, detail=_not_ready_detail(status))
     if not text and not images:
         raise HTTPException(status_code=400, detail="请先输入文字或截图")
     names = [item["name"] for item in db.list_projects(include_archived=True)]
@@ -40,6 +42,10 @@ def _draft_response(text: str, images: list[tuple[str, str]]) -> dict:
         if matched:
             project["existing_id"] = matched["id"]
     return result
+
+
+def _not_ready_detail(status: dict) -> str:
+    return str(status["ai_note"] or "还没有配置 LLM，请先到设置页填写接口信息")
 
 
 async def _read_images(files: list[UploadFile]) -> list[tuple[str, str]]:
@@ -66,13 +72,16 @@ async def extract(request: Request) -> dict:
         form = await request.form()
         text = str(form.get("text") or "").strip()
         files = [item for item in form.getlist("images") if isinstance(item, UploadFile)]
-        if files and not load_settings()["llm_supports_vision"]:
-            raise HTTPException(status_code=400, detail="当前模型不支持图片，请改用文字，或在设置里勾选支持图片的模型")
+        if files:
+            status = public_settings()
+            if not status["ai_supports_vision"]:
+                raise HTTPException(status_code=400, detail=vision_unsupported_detail(status))
         images = await _read_images(files)
-        return _draft_response(text, images)
+        # 本机 Agent 可能运行数分钟，放到线程池里，避免卡住整个应用
+        return await run_in_threadpool(_draft_response, text, images)
 
     payload = ExtractRequest.model_validate(await request.json())
-    return _draft_response(payload.text, [])
+    return await run_in_threadpool(_draft_response, payload.text, [])
 
 
 @router.post("/api/import")

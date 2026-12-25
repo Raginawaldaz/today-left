@@ -10,11 +10,12 @@ from typing import Any
 import httpx2
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
+from app.agent.textgen import TextAgentError, compose_prompt, run_text_agent
 from app.core.db import append_llm_log
 from app.core.logging_setup import log_llm_failure
 from app.core.schemas import ExtractDraft
 from app.core.session import SessionError
-from app.core.settings import load_settings
+from app.core.settings import AI_SOURCE_AGENT, load_ai_source, load_settings, public_settings
 
 SYSTEM_PROMPT = """你是工作清单助手。根据用户输入，整理出项目和待办。
 只返回 JSON，不要 Markdown，不要解释。格式如下：
@@ -55,6 +56,13 @@ def _client() -> tuple[OpenAI, dict[str, Any], httpx2.Client]:
         http_client.close()
         raise
     return client, settings, http_client
+
+
+def vision_unsupported_detail(status: dict[str, Any]) -> str:
+    """当前生成方式不能读图时给用户的提示。"""
+    if status["ai_source"] == AI_SOURCE_AGENT:
+        return f"{status['ai_label']} 不能读取图片，请改用文字，或换一个 Agent"
+    return "当前模型不支持图片，请改用文字，或在设置里勾选支持图片的模型"
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -108,11 +116,76 @@ def _record_llm_log_if_ready(
     _safe_record_llm_log(settings, status, error_summary)
 
 
+def _parse_data_url(url: str) -> tuple[str, str] | None:
+    head, _, data = url.partition(",")
+    if not head.startswith("data:") or ";base64" not in head or not data:
+        return None
+    return head[len("data:") :].split(";", 1)[0], data
+
+
+def _flatten_messages(
+    messages: list[dict[str, Any]],
+) -> tuple[str, str, list[tuple[str, str]]]:
+    """把对话消息拆成任务说明、材料文本和截图，供本机 Agent 使用。"""
+    system_parts: list[str] = []
+    user_parts: list[str] = []
+    images: list[tuple[str, str]] = []
+    for message in messages:
+        content = message.get("content")
+        target = system_parts if message.get("role") == "system" else user_parts
+        if not isinstance(content, list):
+            target.append(str(content or ""))
+            continue
+        for part in content:
+            kind = part.get("type")
+            if kind == "text":
+                target.append(str(part.get("text") or ""))
+            elif kind == "image_url":
+                parsed = _parse_data_url(str((part.get("image_url") or {}).get("url") or ""))
+                if parsed is not None:
+                    images.append(parsed)
+    return "\n".join(system_parts), "\n\n".join(user_parts), images
+
+
+def _safe_record_agent_log(agent_id: str, model: str, status: str) -> None:
+    try:
+        append_llm_log(f"agent:{agent_id}", model, status, "")
+    except SessionError:
+        return
+
+
+def _complete_via_agent(
+    messages: list[dict[str, Any]],
+    source: dict[str, str],
+    error_prefix: str,
+) -> str:
+    agent_id = source["ai_agent_id"]
+    model = source["ai_agent_model"]
+    system, material, images = _flatten_messages(messages)
+    try:
+        content = run_text_agent(
+            agent_id,
+            compose_prompt(system, material),
+            images,
+            model,
+            source["ai_agent_effort"],
+        )
+    except TextAgentError as exc:
+        log_llm_failure("text_agent_failed")
+        _safe_record_agent_log(agent_id, model, "error")
+        raise LLMError(f"{error_prefix}：{exc.detail}") from exc
+    _safe_record_agent_log(agent_id, model, "ok")
+    return content
+
+
 def complete_text(
     messages: list[dict[str, Any]],
     *,
     error_prefix: str = "识别失败",
 ) -> str:
+    source = load_ai_source()
+    if source["ai_source"] == AI_SOURCE_AGENT:
+        return _complete_via_agent(messages, source, error_prefix)
     settings: dict[str, Any] | None = None
     http_client: httpx2.Client | None = None
     try:
@@ -162,9 +235,9 @@ def extract_from_text(
     images = images or []
     if not text.strip() and not images:
         raise LLMError("请先输入文字或截图")
-    settings = load_settings()
-    if images and not settings["llm_supports_vision"]:
-        raise LLMError("当前模型不支持图片，请改用文字，或在设置里勾选支持图片的模型")
+    status = public_settings()
+    if images and not status["ai_supports_vision"]:
+        raise LLMError(vision_unsupported_detail(status))
 
     user_content: Any
     prompt = _build_user_prompt(text or "（用户只提供了截图，请根据图片整理）", today, project_names)

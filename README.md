@@ -83,7 +83,7 @@ Pick this week, last week, the last 7 days, or a custom range. The page lists, d
 - Only your own commits are shown by default. Fill in your Git name and email on the Settings page; if you leave them empty, the repository's own Git config is used
 - You can add your unfinished tasks as reference
 - You can write your own requirements for the report; they are saved per account
-- With an LLM configured, click "AI 生成周报" (generate with AI). You can edit the result
+- With an LLM configured (or a local agent chosen in Settings), click "AI 生成周报" (generate with AI). You can edit the result
 - "导出 .txt" (export .txt) first asks the desktop window for a folder to save into
 
 ## Smart capture and LLM
@@ -112,6 +112,24 @@ Once configured, click "智能录入" (smart capture) at the top of the Today pa
 The API Key is encrypted for the current account and is never shown on the page again. After you change the endpoint URL, enter the Key again. LLM settings are independent for each account.
 
 Smart capture and the AI weekly report send what you entered (text, screenshots, existing project names, and the selected tasks and commits for a report) to the provider you configured. Local encryption only protects files on disk; it does not change that. Enter sensitive content by hand, or use a local model.
+
+### No key? Use a local agent
+
+On the Settings page, choose "本机 Agent" (local agent) as the generation method instead of entering an endpoint and API Key. Pick an agent, a model, and a thinking level. Smart capture and the AI weekly report are then handled by that agent, and the result still lands in the same draft box or report box. Nothing is saved until you confirm. Switching methods does not erase a saved Key, and the choice is saved per account.
+
+Only agents whose read-only invocation has been verified are enabled; the rest are greyed out in the list with the reason:
+
+| Agent | Text | Screenshots |
+| --- | --- | --- |
+| Claude Code | Yes | Yes |
+| Pi | Yes | Yes |
+| Cursor Agent | Yes (Ask mode) | No |
+| Antigravity (`agy`) | Yes (Plan mode + sandbox) | No |
+
+- Calls are read-only: they run in an empty temporary folder with file and command tools off, so your projects are not touched. A run stops after 5 minutes and can be cancelled while it works
+- Your text and screenshots go to the model service behind that agent. For screenshots, Pi gets the image as a file in the run's temporary folder, deleted as soon as the run ends
+- Deleting temp files does not reach the agent's own session history. Cursor Agent and Antigravity may keep a plaintext copy on this computer, outside the encrypted vault. Claude Code and Pi are called with session saving turned off
+- If the chosen agent is uninstalled or signed out, you get the reason. The app never silently falls back to an API Key
 
 ## Accounts and local data
 
@@ -189,7 +207,7 @@ How it works:
 2. Open the Today card and choose an agent. The list only shows the ones that can be started on this machine
 3. Click the hand-off button on a task ("交给它"), or press Ctrl+Enter in the bottom composer to send its text straight to the agent
 4. Working folder: if the task's project is linked to a local folder, that folder is used; otherwise you are asked to pick one. You confirm the folder and the prompt before it starts
-5. Progress and results appear in the Today card. A result can be copied, collapsed with `-`, and opened again with `+`. A running job can be cancelled
+5. Progress and results appear in the Today card. A result can be copied, collapsed with `-`, and opened again with `+`. A running job can be cancelled. After a hand-off to Claude Code or WorkBuddy, that session shows up in the agent's own list, and the card can open it with "在 Agent 中打开"
 
 Keep in mind:
 

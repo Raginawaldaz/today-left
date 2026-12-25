@@ -33,6 +33,7 @@
     <div class="status-actions">
       <button type="button" id="agent-expand" class="ghost status-expand" hidden>展开结果</button>
       <button type="button" id="agent-copy" class="ghost status-copy" hidden>复制结果</button>
+      <button type="button" id="agent-open" class="ghost status-open" hidden>在 Agent 中打开</button>
     </div>
   </section>
 
@@ -48,7 +49,7 @@
   </section>
 
   <section id="composer" class="composer" hidden>
-    <textarea id="composer-text" maxlength="4000" rows="2" placeholder="写下一件事（支持 !高 #明天 @项目），或交代给 Agent"></textarea>
+    <textarea id="composer-text" maxlength="4000" rows="2" placeholder="写下一件事，或交代给Agent"></textarea>
     <div id="composer-run-slot" class="run-slot">
       <div id="run-options">
         <div class="composer-bar">

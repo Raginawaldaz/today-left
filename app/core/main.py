@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
+from app.agent.textgen import cleanup_stale_workdirs
 from app.core.accounts import init_store
 from app.core.logging_setup import get_logger, setup_logging
 from app.core.paths import static_dir
@@ -50,6 +51,7 @@ def create_app() -> FastAPI:
     setup_logging()
     logout_session()
     init_store()
+    cleanup_stale_workdirs()
     app = FastAPI(title="today-left", docs_url=None, redoc_url=None)
     app.add_middleware(LocalGuardMiddleware)
 
