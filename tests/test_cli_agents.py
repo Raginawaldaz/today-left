@@ -389,10 +389,10 @@ def test_trae_cmd_wrapper_resolves_native_exe(tmp_path) -> None:
     assert resolve_launch(str(wrapper)) == [str(native)]
 
 
-def test_codebuddy_display_name_keeps_workbuddy_id() -> None:
+def test_workbuddy_display_name_keeps_workbuddy_id() -> None:
     harness = WorkBuddyHarness()
     assert harness.harness_id == "workbuddy"
-    assert harness.display_name == "CodeBuddy"
+    assert harness.display_name == "WorkBuddy"
 
 
 def test_cmd_wrapper_resolves_node_script(tmp_path) -> None:

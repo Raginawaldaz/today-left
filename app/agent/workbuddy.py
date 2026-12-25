@@ -19,7 +19,7 @@ from app.agent.cli_harness import (
 from app.agent.harness import HarnessError, ProgressCallback
 
 HARNESS_ID = "workbuddy"
-DISPLAY_NAME = "CodeBuddy"
+DISPLAY_NAME = "WorkBuddy"
 CLI_NAMES = ("codebuddy", "cbc")
 WINDOWS_PLATFORM = "win32"
 PERMISSION_MODE = "acceptEdits"

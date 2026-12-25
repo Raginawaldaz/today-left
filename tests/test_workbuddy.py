@@ -39,12 +39,12 @@ def test_build_cli_command_uses_headless_flags(tmp_path) -> None:
     assert "cmd.exe" not in joined
 
 
-def test_display_name_is_codebuddy() -> None:
+def test_display_name_is_workbuddy() -> None:
     harness = WorkBuddyHarness()
     assert harness.harness_id == "workbuddy"
-    assert harness.display_name == "CodeBuddy"
+    assert harness.display_name == "WorkBuddy"
     info = harness.detect()
-    assert info.display_name == "CodeBuddy"
+    assert info.display_name == "WorkBuddy"
 
 
 def test_build_cli_command_keeps_multiline_prompt(tmp_path) -> None:
