@@ -138,7 +138,7 @@ function fillChoiceSelect(select, items, selected, followDefault) {
   if (followDefault) {
     const option = document.createElement("option");
     option.value = "";
-    option.textContent = "跟随默认";
+    option.textContent = "default";
     select.append(option);
   }
   for (const item of items || []) {
