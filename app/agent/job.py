@@ -6,7 +6,12 @@ import threading
 import time
 from typing import Any
 
-from app.agent.harness import HarnessError, HarnessStartError, RunOptions
+from app.agent.harness import (
+    HarnessError,
+    HarnessLoginError,
+    HarnessStartError,
+    RunOptions,
+)
 from app.agent.registry import get_harness
 from app.core.logging_setup import get_logger
 
@@ -24,6 +29,8 @@ BUSY_DETAIL = "已有任务在执行，请等当前任务结束"
 MISSING_HARNESS_DETAIL = "没有可用的 Agent"
 CANCELLED_DETAIL = "已取消"
 TIMEOUT_DETAIL = "执行超时，已停止"
+LOGIN_PROGRESS_DETAIL = "已打开浏览器，请在浏览器中完成 WorkBuddy 登录，登录后会自动继续"
+LOGIN_RETRY_PROGRESS_DETAIL = "登录成功，正在重新启动…"
 
 
 class AgentJobRunner:
@@ -117,7 +124,7 @@ class AgentJobRunner:
 
     def _run_job(self, harness: Any, prompt: str, cwd: str, options: RunOptions) -> None:
         try:
-            result = self._run_with_start_retry(harness, prompt, cwd, options)
+            result = self._run_with_login_retry(harness, prompt, cwd, options)
         except HarnessError as exc:
             self._finish_error(exc.detail)
             return
@@ -126,6 +133,36 @@ class AgentJobRunner:
             self._finish_error("Agent 执行失败")
             return
         self._finish_success(result)
+
+    def _run_with_login_retry(
+        self,
+        harness: Any,
+        prompt: str,
+        cwd: str,
+        options: RunOptions,
+    ) -> str:
+        """首次遇到登录错误时自动完成登录并重试原任务一次。"""
+        login_attempted = False
+        while True:
+            if self._is_cancel_requested():
+                raise HarnessError(CANCELLED_DETAIL)
+            try:
+                return self._run_with_start_retry(harness, prompt, cwd, options)
+            except HarnessLoginError:
+                login = getattr(harness, "open_login", None)
+                if login_attempted or not callable(login):
+                    raise
+                login_attempted = True
+                self._on_progress("text", LOGIN_PROGRESS_DETAIL)
+                try:
+                    login()
+                except HarnessError:
+                    if self._is_cancel_requested():
+                        raise HarnessError(CANCELLED_DETAIL) from None
+                    raise
+                if self._is_cancel_requested():
+                    raise HarnessError(CANCELLED_DETAIL)
+                self._on_progress("text", LOGIN_RETRY_PROGRESS_DETAIL)
 
     def _run_with_start_retry(
         self,

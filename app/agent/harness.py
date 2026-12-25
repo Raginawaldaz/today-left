@@ -51,6 +51,10 @@ class HarnessStartError(HarnessError):
     """进程未能启动，允许按上限重试。"""
 
 
+class HarnessLoginError(HarnessError):
+    """CLI 尚未登录，需要先完成一次登录流程。"""
+
+
 class AgentHarness(ABC):
     """可调度的本机 Agent 执行后端。"""
 

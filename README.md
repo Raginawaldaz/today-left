@@ -185,7 +185,7 @@ Supported agents: Claude Code, Cursor Agent, Antigravity (`agy`), WorkBuddy, Pi,
 
 How it works:
 
-1. Install the official CLI and sign in to it in a terminal first. today-left only launches these CLIs; it does not read or store their credentials
+1. Install the official CLI and sign in to it in a terminal first; for WorkBuddy, the first hand-off opens a browser sign-in page automatically, so you do not need to find a terminal. today-left only launches these CLIs; it does not read or store their credentials
 2. Open the Today card and choose an agent. The list only shows the ones that can be started on this machine
 3. Click the hand-off button on a task ("交给它"), or press Ctrl+Enter in the bottom composer to send its text straight to the agent
 4. Working folder: if the task's project is linked to a local folder, that folder is used; otherwise you are asked to pick one. You confirm the folder and the prompt before it starts
@@ -196,7 +196,7 @@ Keep in mind:
 - The agent runs as your Windows user in that folder and may edit files and run commands. Do not hand over a sensitive folder casually
 - No flag that skips permission checks is passed, so a step that needs to run a command may be refused; this is shown in the result
 - Only one job runs at a time, and a job is limited to 15 minutes
-- WorkBuddy prefers the standalone `codebuddy` CLI. If it is not installed, the headless kernel bundled with the WorkBuddy desktop app is used. Either way it needs one sign-in first
+- WorkBuddy prefers the standalone `codebuddy` CLI. If it is not installed, the headless kernel bundled with the WorkBuddy desktop app is used. When it is not signed in or the session expires, the first hand-off starts a temporary local sign-in service and opens the login page in your default browser; the original task continues automatically after sign-in, with no need to run `/login` or use a terminal
 - For Claude Code, Cursor Agent, Antigravity, WorkBuddy, Pi, and GitHub Copilot, the confirmation step also lets you choose the model and, where supported, thinking effort and mode (Agent / Plan / Ask)
 
 ## Packaging

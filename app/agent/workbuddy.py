@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,9 +21,16 @@ from app.agent.cli_harness import (
 from app.agent.harness import (
     MODE_PLAN,
     HarnessError,
+    HarnessLoginError,
+    HarnessStartError,
     ProgressCallback,
     RunOptions,
     chosen_options,
+)
+from app.agent.workbuddy_login import (
+    LOGIN_START_FAILED,
+    LOGIN_URL_FAILED,
+    WorkBuddyBrowserLogin,
 )
 
 HARNESS_ID = "workbuddy"
@@ -34,7 +43,9 @@ INSTALL_HINT = (
     "请安装官方独立 CLI：npm install -g @tencent-ai/codebuddy-code，"
     "或安装 WorkBuddy 桌面端后直接使用其内置 CLI。"
 )
-LOGIN_HINT = "CodeBuddy CLI 未登录或登录已失效，请在终端运行 codebuddy 并输入 /login。"
+LOGIN_HINT = "WorkBuddy 未登录或登录已失效，请重新提交任务，浏览器会自动打开登录页。"
+CONSOLE_LOGIN_HINT = "已打开登录窗口，请在窗口中输入 /login 完成登录后重试。"
+CREATE_NEW_CONSOLE = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
 MISSING_HINT = "未检测到官方独立 CodeBuddy CLI 或 WorkBuddy 桌面端内置 CLI。"
 READY_NOTE_STANDALONE = "已检测到官方独立 CLI，登录请在终端完成"
 READY_NOTE_DESKTOP = "已检测到 WorkBuddy 桌面端内置 CLI"
@@ -92,6 +103,8 @@ class WorkBuddyHarness(CliHarness):
         super().__init__()
         self._desktop: DesktopCli | None = None
         self._launch_source = ""
+        self._login_lock = threading.Lock()
+        self._login: WorkBuddyBrowserLogin | None = None
 
     def resolve_launch(self) -> list[str] | None:
         """优先解析独立 CLI；找不到时回退到已安装桌面端的内置 CLI。"""
@@ -151,8 +164,13 @@ class WorkBuddyHarness(CliHarness):
         timeout_s: float,
         options: RunOptions | None = None,
     ) -> str:
-        """部分 CodeBuddy 版本登录失效时仍以 0 退出，这里转成明确的登录提示。"""
-        final = super().run(prompt, cwd, on_progress, timeout_s, options)
+        """部分 CodeBuddy 版本登录失效时仍以 0 退出，这里转成登录错误。"""
+        try:
+            final = super().run(prompt, cwd, on_progress, timeout_s, options)
+        except HarnessError as exc:
+            if exc.detail == self.login_hint:
+                raise HarnessLoginError(self.login_hint) from None
+            raise
         lowered = final.lower()
         if any(
             marker in lowered
@@ -165,8 +183,79 @@ class WorkBuddyHarness(CliHarness):
                 "请先登录",
             )
         ):
-            raise HarnessError(self.login_hint)
+            raise HarnessLoginError(self.login_hint)
         return final
+
+    def open_login(self) -> None:
+        """启动一次性本地服务，用默认浏览器完成官方登录。"""
+        launch = self.resolve_launch()
+        if launch is None:
+            raise HarnessStartError(self.missing_hint)
+        session = WorkBuddyBrowserLogin(launch, self.build_environment())
+        with self._login_lock:
+            self._login = session
+        try:
+            detail = session.run()
+        finally:
+            with self._login_lock:
+                if self._login is session:
+                    self._login = None
+        if not detail:
+            return
+        if detail in (LOGIN_START_FAILED, LOGIN_URL_FAILED) and self._open_console_login():
+            raise HarnessError(CONSOLE_LOGIN_HINT)
+        raise HarnessError(detail)
+
+    def cancel_login(self) -> None:
+        """中断当前浏览器登录流程。"""
+        with self._login_lock:
+            login = self._login
+        if login is not None:
+            login.cancel()
+
+    def cancel(self) -> None:
+        """取消当前任务，同时中断尚未完成的登录流程。"""
+        self.cancel_login()
+        super().cancel()
+
+    def _open_console_login(self) -> bool:
+        """旧版 CLI 不支持自动登录接口时，打开可见终端窗口。"""
+        if sys.platform != WINDOWS_PLATFORM or not CREATE_NEW_CONSOLE:
+            return False
+        command, env = self._console_login_command()
+        if command is None:
+            return False
+        kwargs: dict[str, Any] = {
+            "args": command,
+            "shell": False,
+            "creationflags": CREATE_NEW_CONSOLE,
+        }
+        if env is not None:
+            kwargs["env"] = env
+        try:
+            subprocess.Popen(**kwargs)
+        except OSError:
+            return False
+        return True
+
+    def _console_login_command(self) -> tuple[list[str] | None, dict[str, str] | None]:
+        launch = self.resolve_launch()
+        if launch is None:
+            return None, None
+        if self._desktop is None:
+            return [*launch], self.build_environment()
+        desktop = self._desktop
+        app_dir = desktop.script.parents[4]
+        asar = app_dir / "resources" / "app.asar"
+        script = asar / "cli" / "bin" / "codebuddy"
+        if not (desktop.runtime.is_file() and asar.is_file()):
+            return None, None
+        env = dict(os.environ)
+        env["ELECTRON_RUN_AS_NODE"] = "1"
+        env.pop("CODEBUDDY_FORCE_LITE_WB_BUNDLE", None)
+        env.pop("CODEBUDDY_FORCE_HEADLESS_BUNDLE", None)
+        env.pop("WORKBUDDY_AT_REST_ENCRYPTION", None)
+        return [str(desktop.runtime), str(script)], env
 
 
 def find_official_cli() -> str | None:

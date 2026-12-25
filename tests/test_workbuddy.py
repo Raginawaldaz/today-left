@@ -5,8 +5,9 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from app.agent.harness import HarnessError, RunOptions
+from app.agent.harness import HarnessError, HarnessLoginError, RunOptions
 from app.agent.workbuddy import (
+    CONSOLE_LOGIN_HINT,
     DesktopCli,
     WorkBuddyHarness,
     _read_lnk_target,
@@ -315,10 +316,147 @@ def test_auth_result_is_reported_as_login_hint(monkeypatch, tmp_path) -> None:
     harness = WorkBuddyHarness()
     try:
         harness.run("请完成任务", str(tmp_path), lambda _k, _t: None, 5)
-    except HarnessError as exc:
+    except HarnessLoginError as exc:
         assert exc.detail == harness.login_hint
     else:
-        raise AssertionError("登录失败应转成登录提示")
+        raise AssertionError("登录失败应转成登录错误")
+
+
+def test_open_login_uses_browser_login_session(monkeypatch) -> None:
+    captured: dict = {}
+
+    class _FakeLogin:
+        def __init__(self, command, env) -> None:
+            captured["command"] = command
+            captured["env"] = env
+            self.detail = ""
+
+        def run(self) -> str:
+            return self.detail
+
+        def cancel(self) -> None:
+            captured["cancelled"] = True
+
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyHarness.resolve_launch",
+        lambda self: ["C:/cli/codebuddy.exe"],
+    )
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyBrowserLogin", _FakeLogin
+    )
+    harness = WorkBuddyHarness()
+    harness.open_login()
+    assert captured["command"] == ["C:/cli/codebuddy.exe"]
+    assert captured["env"] is None
+
+    class _FailingLogin(_FakeLogin):
+        def __init__(self, command, env) -> None:
+            super().__init__(command, env)
+            self.detail = "登录失败"
+
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyBrowserLogin", _FailingLogin
+    )
+    try:
+        WorkBuddyHarness().open_login()
+    except HarnessError as exc:
+        assert exc.detail == "登录失败"
+    else:
+        raise AssertionError("登录失败应抛出 HarnessError")
+
+
+def test_cancel_login_calls_active_login(monkeypatch) -> None:
+    captured: dict = {}
+
+    class _FakeLogin:
+        def __init__(self, command, env) -> None:
+            captured["command"] = command
+
+        def run(self) -> str:
+            return ""
+
+        def cancel(self) -> None:
+            captured["cancelled"] = True
+
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyHarness.resolve_launch",
+        lambda self: ["C:/cli/codebuddy.exe"],
+    )
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyBrowserLogin", _FakeLogin
+    )
+    harness = WorkBuddyHarness()
+    harness._login = _FakeLogin(["x"], None)  # type: ignore[assignment]
+    harness.cancel_login()
+    assert captured.get("cancelled") is True
+
+
+def test_console_login_fallback_uses_new_console(tmp_path, monkeypatch) -> None:
+    app_dir = tmp_path / "5.13.2"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    runtime = app_dir / "WorkBuddy-app.exe"
+    runtime.write_bytes(b"")
+    script = app_dir / "resources" / "app.asar.unpacked" / "cli" / "bin" / "codebuddy"
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/usr/bin/env node\n", encoding="utf-8")
+    asar = app_dir / "resources" / "app.asar"
+    asar.write_bytes(b"")
+    desktop = DesktopCli(
+        version="5.13.2", runtime=runtime, script=script, root=tmp_path
+    )
+    captured: dict = {}
+
+    def fake_resolve(self):
+        self._desktop = desktop
+        self._launch_source = "desktop"
+        return [str(runtime), str(script)]
+
+    def fake_popen(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyHarness.resolve_launch", fake_resolve
+    )
+    monkeypatch.setattr("app.agent.workbuddy.subprocess.Popen", fake_popen)
+    monkeypatch.setattr(
+        "app.agent.workbuddy.CREATE_NEW_CONSOLE", 0x10
+    )
+    harness = WorkBuddyHarness()
+    assert harness._open_console_login() is True
+    assert captured["creationflags"] == 0x10
+    assert captured["shell"] is False
+    assert captured["args"] == [str(runtime), str(asar / "cli" / "bin" / "codebuddy")]
+    assert captured["env"]["ELECTRON_RUN_AS_NODE"] == "1"
+    assert "CODEBUDDY_FORCE_LITE_WB_BUNDLE" not in captured["env"]
+    assert "CODEBUDDY_FORCE_HEADLESS_BUNDLE" not in captured["env"]
+
+
+def test_open_login_falls_back_to_console(monkeypatch) -> None:
+    class _FakeLogin:
+        def __init__(self, command, env) -> None:
+            pass
+
+        def run(self) -> str:
+            return "无法获取 WorkBuddy 登录地址，请重试"
+
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyHarness.resolve_launch",
+        lambda self: ["C:/cli/codebuddy.exe"],
+    )
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyBrowserLogin", _FakeLogin
+    )
+    monkeypatch.setattr(
+        "app.agent.workbuddy.WorkBuddyHarness._open_console_login",
+        lambda self: True,
+    )
+    try:
+        WorkBuddyHarness().open_login()
+    except HarnessError as exc:
+        assert exc.detail == CONSOLE_LOGIN_HINT
+    else:
+        raise AssertionError("旧版登录接口不可用时应打开终端登录窗口")
 
 
 def test_run_desktop_cli_passes_env(tmp_path, monkeypatch) -> None:
