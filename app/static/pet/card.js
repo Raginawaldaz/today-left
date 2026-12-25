@@ -123,9 +123,8 @@ function harnessListSignature(harnesses) {
   return harnesses.map((item) => `${item.id}:${item.name}`).join("|");
 }
 
-function scanHint(available) {
-  if (!available.length) return "未检测到可用 Agent。";
-  return `已检测到 ${available.map((item) => item.name).join("、")}`;
+function setAgentHint(text) {
+  $("agent-hint").textContent = text || "";
 }
 
 function renderHarnessSelect(payload) {
@@ -137,7 +136,12 @@ function renderHarnessSelect(payload) {
   if (selectedHarnessId && !available.some((item) => item.id === selectedHarnessId)) {
     selectedHarnessId = (available[0] && available[0].id) || "";
   }
-  $("agent-hint").textContent = scanHint(available);
+  const hint = $("agent-hint").textContent;
+  if (!available.length) {
+    setAgentHint("未检测到可用 Agent。");
+  } else if (hint === "未检测到可用 Agent。" || hint === "请先安装并选择一个可用的 Agent。") {
+    setAgentHint("");
+  }
   const select = $("harness-select");
   const signature = harnessListSignature(available);
   if (signature !== harnessSignature) {
@@ -356,7 +360,7 @@ async function beginTaskDispatch(task) {
   const client = api();
   if (!client) return;
   if ($("send-agent").disabled) {
-    $("agent-hint").textContent = "请先安装并选择一个可用的 Agent。";
+    setAgentHint("请先安装并选择一个可用的 Agent。");
     return;
   }
   const prepared = await client.prepare_task(task.id);
@@ -374,7 +378,7 @@ async function beginTaskDispatch(task) {
 
 async function beginPromptDispatch(text) {
   if ($("send-agent").disabled) {
-    $("agent-hint").textContent = "请先安装并选择一个可用的 Agent。";
+    setAgentHint("请先安装并选择一个可用的 Agent。");
     return;
   }
   const cwd = await ensureWorkdir("");
@@ -417,7 +421,7 @@ async function saveTask() {
     input.value = "";
     resizeComposer();
   } else if (result && result.detail) {
-    $("agent-hint").textContent = result.detail;
+    setAgentHint(result.detail);
   }
   await refresh();
 }
