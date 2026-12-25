@@ -61,7 +61,7 @@ def _client() -> tuple[OpenAI, dict[str, Any], httpx2.Client]:
 def vision_unsupported_detail(status: dict[str, Any]) -> str:
     """当前生成方式不能读图时给用户的提示。"""
     if status["ai_source"] == AI_SOURCE_AGENT:
-        return f"{status['ai_label']} 不能读取图片，请改用文字，或换一个 Agent"
+        return f"{status['ai_label']} 当前不可用：{status['ai_note'] or '请到设置里重新选择'}"
     return "当前模型不支持图片，请改用文字，或在设置里勾选支持图片的模型"
 
 

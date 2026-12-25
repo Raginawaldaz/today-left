@@ -117,18 +117,13 @@ Smart capture and the AI weekly report send what you entered (text, screenshots,
 
 On the Settings page, choose "本机 Agent" (local agent) as the generation method instead of entering an endpoint and API Key. Pick an agent, a model, and a thinking level. Smart capture and the AI weekly report are then handled by that agent, and the result still lands in the same draft box or report box. Nothing is saved until you confirm. Switching methods does not erase a saved Key, and the choice is saved per account.
 
-Only agents whose read-only invocation has been verified are enabled; the rest are greyed out in the list with the reason:
+The supported agents are the same as for handing tasks to a local agent. Any that is installed can be chosen; the rest are greyed out in the list.
 
-| Agent | Text | Screenshots |
-| --- | --- | --- |
-| Claude Code | Yes | Yes |
-| Pi | Yes | Yes |
-| Cursor Agent | Yes (Ask mode) | No |
-| Antigravity (`agy`) | Yes (Plan mode + sandbox) | No |
-
-- Calls are read-only: they run in an empty temporary folder with file and command tools off, so your projects are not touched. A run stops after 5 minutes and can be cancelled while it works
-- Your text and screenshots go to the model service behind that agent. For screenshots, Pi gets the image as a file in the run's temporary folder, deleted as soon as the run ends
-- Deleting temp files does not reach the agent's own session history. Cursor Agent and Antigravity may keep a plaintext copy on this computer, outside the encrypted vault. Claude Code and Pi are called with session saving turned off
+- How it runs: each call happens in an empty temporary folder. The material is written to `input.md` and screenshots to image files; the agent reads them and prints the result. The whole folder is deleted as soon as the run ends. A run stops after 5 minutes and can be cancelled while it works
+- No per-agent restrictions: agents run with their usual permissions, the same as when you use them in a terminal, so they may read or write files and run commands. We can only warn you, not limit them. Hand over only content you trust, and enter sensitive content by hand
+- Your text and screenshots go to the model service behind that agent
+- Deleting temp files does not reach the agent's own session history: the agent may keep a plaintext copy on this computer, outside the encrypted vault
+- Whether the agent can understand a screenshot is up to the agent itself. If it cannot, you get an error and your text and screenshots are kept so you can retry
 - If the chosen agent is uninstalled or signed out, you get the reason. The app never silently falls back to an API Key
 
 ## Accounts and local data

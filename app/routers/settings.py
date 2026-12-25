@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 
 from app.agent.textgen import (
-    TEXT_AGENTS,
     cancel_text_jobs,
     default_text_agent_id,
+    known_text_agent,
     list_text_agents,
     text_agent_choices,
 )
@@ -31,7 +31,7 @@ from app.core.settings import (
 
 router = APIRouter(tags=["settings"])
 
-AGENT_NOT_SUPPORTED = "这个 Agent 暂不能用来整理文字，请重新选择"
+AGENT_NOT_SUPPORTED = "没有这个 Agent，请重新选择"
 AGENT_REQUIRED = "请先选择一个本机 Agent"
 
 
@@ -60,7 +60,7 @@ def _save_ai_source(payload: SettingsUpdate) -> None:
     if source == AI_SOURCE_AGENT:
         if not agent_id:
             raise HTTPException(status_code=400, detail=AGENT_REQUIRED)
-        if agent_id not in TEXT_AGENTS:
+        if not known_text_agent(agent_id):
             raise HTTPException(status_code=400, detail=AGENT_NOT_SUPPORTED)
     if agent_id != current["ai_agent_id"] and payload.ai_agent_model is None:
         model = ""

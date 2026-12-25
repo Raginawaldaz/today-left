@@ -529,7 +529,7 @@ function renderOutputPanel() {
   card.append(el("div", { className: "weekly-actions" }, actions));
   const aiStatus = weeklyState.busy
     ? busyText()
-    : (weeklyState.aiViaAgent && weeklyState.aiReady ? `AI 周报由 ${weeklyState.aiLabel} 只读生成。` : "");
+    : (weeklyState.aiViaAgent && weeklyState.aiReady ? `AI 周报由 ${weeklyState.aiLabel} 生成，结果可以直接修改。` : "");
   if (aiStatus) card.append(el("p", { className: "muted weekly-ai-status", text: aiStatus }));
 
   const output = el("textarea", { className: "weekly-output", placeholder: "生成后的纯文本会出现在这里，可直接修改。" });
