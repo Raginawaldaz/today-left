@@ -98,3 +98,49 @@ def test_reject_unknown_project(client):
 def test_empty_title_rejected(client):
     response = client.post("/api/tasks", json={"title": "   "})
     assert response.status_code == 422
+
+
+def test_create_task_with_due_time(client):
+    today = date.today().isoformat()
+    created = client.post(
+        "/api/tasks",
+        json={"title": "交稿", "due_date": today, "due_time": "18:30"},
+    )
+    assert created.status_code == 201
+    task = created.json()
+    assert task["due_date"] == today
+    assert task["due_time"] == "18:30"
+
+    cleared_time = client.patch(
+        f"/api/tasks/{task['id']}",
+        json={"clear_due_time": True},
+    )
+    assert cleared_time.status_code == 200
+    assert cleared_time.json()["due_date"] == today
+    assert cleared_time.json()["due_time"] is None
+
+    cleared_date = client.patch(
+        f"/api/tasks/{task['id']}",
+        json={"due_time": "09:00", "due_date": today},
+    )
+    assert cleared_date.json()["due_time"] == "09:00"
+    wiped = client.patch(f"/api/tasks/{task['id']}", json={"clear_due_date": True})
+    assert wiped.json()["due_date"] is None
+    assert wiped.json()["due_time"] is None
+
+
+def test_due_time_requires_due_date(client):
+    response = client.post("/api/tasks", json={"title": "没日期", "due_time": "10:00"})
+    assert response.status_code == 422
+
+
+def test_restore_keeps_due_time(client):
+    today = date.today().isoformat()
+    created = client.post(
+        "/api/tasks",
+        json={"title": "可撤销", "due_date": today, "due_time": "08:15"},
+    ).json()
+    deleted = client.delete(f"/api/tasks/{created['id']}")
+    restored = client.post("/api/tasks/restore", json=deleted.json())
+    assert restored.status_code == 200
+    assert restored.json()["due_time"] == "08:15"

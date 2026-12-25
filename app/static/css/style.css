@@ -129,7 +129,8 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .quick-add input[type="text"] {
   flex: 1 1 180px; min-width: 0; border: 0; background: transparent; outline: none; padding: 8px 10px;
 }
-.quick-add input[type="date"] {
+.quick-add input[type="date"],
+.quick-add input[type="time"] {
   flex: 0 0 auto;
   border: 1px solid var(--line);
   background: var(--bg);

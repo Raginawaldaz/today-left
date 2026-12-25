@@ -16,12 +16,14 @@ import uvicorn
 import webview
 from webview.window import Window
 
+from app.due_reminder import acknowledge_reminder, collect_pending_reminders
 from app.logging_setup import get_logger, is_debug, setup_logging
 from app.main import app
 from app.paths import icon_path
 from app.pet_bridge import start_bridge, stop_bridge
 from app.pet_desktop import PetDesktop
 from app.pet_window import (
+    DUE_REMINDER_BUBBLE_S,
     PET_SIZE_MAX,
     PET_SIZE_MIN,
     pet_enabled,
@@ -35,6 +37,8 @@ WEEKLY_EXPORT_SUFFIX = ".txt"
 WINDOWS_PLATFORM = "win32"
 APP_USER_MODEL_ID = "today-left"
 APP_USER_MODEL_ID_OK = 0
+REMINDER_POLL_S = 15.0
+REMINDER_POPUP_TITLE = "today-left"
 
 
 def find_free_port() -> int:
@@ -283,15 +287,129 @@ class CloseToTraySession:
             get_logger().exception("desktop_quit_failed")
 
 
+def show_due_popup(message: str) -> None:
+    """在 Windows 上弹出置顶截止提醒。"""
+    if sys.platform != WINDOWS_PLATFORM:
+        return
+    text = str(message or "").strip()
+    if not text:
+        return
+    _invoke_on_ui(lambda: _show_due_popup_winforms(text))
+
+
+def _show_due_popup_winforms(message: str) -> None:
+    import clr
+
+    clr.AddReference("System.Windows.Forms")
+    import System.Windows.Forms as winforms
+
+    owner = winforms.Form()
+    owner.TopMost = True
+    owner.ShowInTaskbar = False
+    owner.StartPosition = winforms.FormStartPosition.CenterScreen
+    owner.Width = 0
+    owner.Height = 0
+    owner.Opacity = 0
+    try:
+        owner.Show()
+        winforms.MessageBox.Show(
+            owner,
+            message,
+            REMINDER_POPUP_TITLE,
+            winforms.MessageBoxButtons.OK,
+            winforms.MessageBoxIcon.Information,
+        )
+    finally:
+        owner.Close()
+        owner.Dispose()
+
+
+def _invoke_on_ui(action: object) -> None:
+    try:
+        from webview.platforms.winforms import BrowserView
+    except ImportError:
+        if callable(action):
+            action()
+        return
+    if not BrowserView.instances:
+        if callable(action):
+            action()
+        return
+    form = next(iter(BrowserView.instances.values()))
+    if form is None or not form.InvokeRequired:
+        if callable(action):
+            action()
+        return
+    from System import Action
+
+    form.Invoke(Action(action))
+
+
+def deliver_due_reminder(message: str, pet: PetDesktop | None) -> None:
+    """桌宠可见时让小羊发言，否则弹窗。"""
+    if pet is not None and pet.speak_due_reminder(message):
+        time.sleep(DUE_REMINDER_BUBBLE_S)
+        return
+    show_due_popup(message)
+
+
+class DueReminderWatcher:
+    """桌面进程里轮询截止提醒，并按桌宠显隐选择发言或弹窗。"""
+
+    def __init__(self, pet: PetDesktop | None) -> None:
+        self._pet = pet
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if sys.platform != WINDOWS_PLATFORM:
+            return
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._run,
+            name="today-left-due-reminder",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def tick(self) -> None:
+        """检查并依次发出当前待提醒事项。"""
+        pending = collect_pending_reminders()
+        for item in pending:
+            if self._stop.is_set():
+                return
+            try:
+                deliver_due_reminder(item.message, self._pet)
+                acknowledge_reminder(item.task_id, item.slot)
+            except Exception:
+                get_logger().exception("due_reminder_deliver_failed")
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.tick()
+            except Exception:
+                get_logger().exception("due_reminder_tick_failed")
+            if self._stop.wait(REMINDER_POLL_S):
+                return
+
+
 def bind_close_to_tray(
     window: Window,
     pet: PetDesktop | None = None,
     session: CloseToTraySession | None = None,
+    watcher: DueReminderWatcher | None = None,
 ) -> CloseToTraySession:
     """拦截关闭并挂上托盘图标。"""
     active = session or CloseToTraySession(window)
 
     def quit_app() -> None:
+        _stop_reminder_watcher(watcher)
         _shutdown_pet(pet)
         active.quit_app()
 
@@ -317,19 +435,22 @@ def bind_close_to_tray(
             active.tray_ready = tray.is_running
 
     def on_shown() -> None:
-        if pet is None:
-            return
-        pet.start()
+        if pet is not None:
+            pet.start()
+        if watcher is not None:
+            watcher.start()
 
     def on_closing() -> bool | None:
         result = active.handle_closing()
         if result is False:
             return False
+        _stop_reminder_watcher(watcher)
         _shutdown_pet(pet)
         _stop_tray(tray)
         return result
 
     def on_closed() -> None:
+        _stop_reminder_watcher(watcher)
         _shutdown_pet(pet)
         _stop_tray(tray)
 
@@ -338,6 +459,12 @@ def bind_close_to_tray(
     window.events.closing += on_closing
     window.events.closed += on_closed
     return active
+
+
+def _stop_reminder_watcher(watcher: DueReminderWatcher | None) -> None:
+    if watcher is None:
+        return
+    watcher.stop()
 
 
 def _shutdown_pet(pet: PetDesktop | None) -> None:
@@ -377,6 +504,7 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
     chosen = port or find_free_port()
     server = start_server(chosen)
     pet: PetDesktop | None = None
+    watcher: DueReminderWatcher | None = None
     start_bridge(chosen)
     try:
         api = DesktopApi()
@@ -394,12 +522,14 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
             pet = PetDesktop(chosen, session)
             pet.create_card_window()
             api.bind_pet(pet)
-        bind_close_to_tray(window, pet, session)
+        watcher = DueReminderWatcher(pet) if sys.platform == WINDOWS_PLATFORM else None
+        bind_close_to_tray(window, pet, session, watcher)
         _start_webview()
     except Exception:
         get_logger().exception("desktop_window_failed")
         raise
     finally:
+        _stop_reminder_watcher(watcher)
         _shutdown_pet(pet)
         stop_bridge()
         server.should_exit = True

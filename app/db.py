@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     detail TEXT NOT NULL DEFAULT '',
     priority TEXT NOT NULL DEFAULT 'medium',
     due_date TEXT,
+    due_time TEXT,
+    reminded_60 INTEGER NOT NULL DEFAULT 0,
+    reminded_30 INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'todo',
     created_at TEXT NOT NULL,
     completed_at TEXT
@@ -79,6 +82,7 @@ def _new_memory_conn() -> sqlite3.Connection:
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA_SQL)
     _ensure_project_columns(conn)
+    _ensure_task_columns(conn)
     _ensure_account_settings_columns(conn)
     _migrate_completed_dates(conn)
     conn.execute(
@@ -100,6 +104,20 @@ def _ensure_project_columns(conn: sqlite3.Connection) -> None:
     if "git_repo_path" not in columns:
         conn.execute(
             "ALTER TABLE projects ADD COLUMN git_repo_path TEXT NOT NULL DEFAULT ''"
+        )
+
+
+def _ensure_task_columns(conn: sqlite3.Connection) -> None:
+    columns = _table_columns(conn, "tasks")
+    if "due_time" not in columns:
+        conn.execute("ALTER TABLE tasks ADD COLUMN due_time TEXT")
+    if "reminded_60" not in columns:
+        conn.execute(
+            "ALTER TABLE tasks ADD COLUMN reminded_60 INTEGER NOT NULL DEFAULT 0"
+        )
+    if "reminded_30" not in columns:
+        conn.execute(
+            "ALTER TABLE tasks ADD COLUMN reminded_30 INTEGER NOT NULL DEFAULT 0"
         )
 
 
@@ -233,8 +251,24 @@ def _project_from_row(row: sqlite3.Row, open_count: int = 0) -> dict[str, Any]:
     }
 
 
+def _optional_column(row: sqlite3.Row, name: str) -> Any:
+    if name not in row.keys():
+        return None
+    return row[name]
+
+
+def _due_time_text(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    return text[:5]
+
+
 def _task_from_row(row: sqlite3.Row) -> dict[str, Any]:
     due = row["due_date"]
+    due_time = _due_time_text(_optional_column(row, "due_time"))
     return {
         "id": row["id"],
         "project_id": row["project_id"],
@@ -243,9 +277,12 @@ def _task_from_row(row: sqlite3.Row) -> dict[str, Any]:
         "detail": row["detail"],
         "priority": row["priority"],
         "due_date": date.fromisoformat(due) if due else None,
+        "due_time": due_time if due else None,
         "status": row["status"],
         "created_at": row["created_at"],
         "completed_at": row["completed_at"],
+        "reminded_60": bool(int(_optional_column(row, "reminded_60") or 0)),
+        "reminded_30": bool(int(_optional_column(row, "reminded_30") or 0)),
     }
 
 
@@ -366,17 +403,24 @@ def create_task(
     project_id: int | None,
     priority: Priority,
     due_date: date | None,
+    due_time: str | None = None,
 ) -> dict[str, Any]:
     created = now_iso()
     due = due_date.isoformat() if due_date else None
+    time_text = _due_time_text(due_time) if due else None
+    if due_time and not due:
+        raise ValueError("截止时间需要先填写截止日期")
     with connect() as conn:
         _ensure_project(conn, project_id)
         cur = conn.execute(
             """
-            INSERT INTO tasks (project_id, title, detail, priority, due_date, status, created_at, completed_at)
-            VALUES (?, ?, ?, ?, ?, 'todo', ?, NULL)
+            INSERT INTO tasks (
+                project_id, title, detail, priority, due_date, due_time,
+                reminded_60, reminded_30, status, created_at, completed_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 0, 0, 'todo', ?, NULL)
             """,
-            (project_id, title, detail, priority, due, created),
+            (project_id, title, detail, priority, due, time_text, created),
         )
         task_id = int(cur.lastrowid)
     task = get_task(task_id)
@@ -400,12 +444,11 @@ def update_task(task_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
     else:
         project_id = current["project_id"]
 
-    if fields.get("clear_due_date"):
-        due_date = None
-    elif fields.get("due_date") is not None:
-        due_date = fields["due_date"]
-    else:
-        due_date = current["due_date"]
+    due_date, due_time = _resolve_due_fields(current, fields)
+    if due_time and due_date is None:
+        raise ValueError("截止时间需要先填写截止日期")
+    if due_date is None:
+        due_time = None
 
     status = fields["status"] if fields.get("status") is not None else current["status"]
     completed_at = current["completed_at"]
@@ -415,18 +458,53 @@ def update_task(task_id: int, fields: dict[str, Any]) -> dict[str, Any] | None:
         completed_at = None
 
     due = due_date.isoformat() if isinstance(due_date, date) else due_date
+    schedule_changed = due_date != current["due_date"] or due_time != current.get("due_time")
+    reminded_60 = 0 if schedule_changed else int(bool(current.get("reminded_60")))
+    reminded_30 = 0 if schedule_changed else int(bool(current.get("reminded_30")))
     with connect() as conn:
         _ensure_project(conn, project_id)
         conn.execute(
             """
             UPDATE tasks
             SET project_id = ?, title = ?, detail = ?, priority = ?, due_date = ?,
+                due_time = ?, reminded_60 = ?, reminded_30 = ?,
                 status = ?, completed_at = ?
             WHERE id = ?
             """,
-            (project_id, title, detail, priority, due, status, completed_at, task_id),
+            (
+                project_id,
+                title,
+                detail,
+                priority,
+                due,
+                due_time,
+                reminded_60,
+                reminded_30,
+                status,
+                completed_at,
+                task_id,
+            ),
         )
     return get_task(task_id)
+
+
+def _resolve_due_fields(
+    current: dict[str, Any],
+    fields: dict[str, Any],
+) -> tuple[date | None, str | None]:
+    if fields.get("clear_due_date"):
+        return None, None
+    if fields.get("due_date") is not None:
+        due_date = fields["due_date"]
+    else:
+        due_date = current["due_date"]
+    if fields.get("clear_due_time"):
+        due_time = None
+    elif "due_time" in fields:
+        due_time = _due_time_text(fields.get("due_time"))
+    else:
+        due_time = current.get("due_time")
+    return due_date, due_time
 
 
 def delete_task(task_id: int) -> dict[str, Any] | None:
@@ -441,12 +519,16 @@ def delete_task(task_id: int) -> dict[str, Any] | None:
 def restore_task(payload: dict[str, Any]) -> dict[str, Any]:
     due = payload["due_date"]
     due_text = due.isoformat() if isinstance(due, date) else due
+    due_time = _due_time_text(payload.get("due_time")) if due_text else None
     with connect() as conn:
         _ensure_project(conn, payload.get("project_id"))
         conn.execute(
             """
-            INSERT INTO tasks (id, project_id, title, detail, priority, due_date, status, created_at, completed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tasks (
+                id, project_id, title, detail, priority, due_date, due_time,
+                reminded_60, reminded_30, status, created_at, completed_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
             """,
             (
                 payload["id"],
@@ -455,6 +537,7 @@ def restore_task(payload: dict[str, Any]) -> dict[str, Any]:
                 payload.get("detail") or "",
                 payload.get("priority") or "medium",
                 due_text,
+                due_time,
                 payload.get("status") or "todo",
                 payload.get("created_at") or now_iso(),
                 payload.get("completed_at"),
@@ -468,7 +551,8 @@ def restore_task(payload: dict[str, Any]) -> dict[str, Any]:
 def _sort_tasks(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     def key(item: dict[str, Any]) -> tuple:
         due = item["due_date"].isoformat() if item["due_date"] else "9999-99-99"
-        return (PRIORITY_ORDER.get(item["priority"], 9), due, item["id"])
+        due_time = item.get("due_time") or "99:99"
+        return (PRIORITY_ORDER.get(item["priority"], 9), due, due_time, item["id"])
 
     return sorted(items, key=key)
 
@@ -558,10 +642,14 @@ def import_draft(projects: list[dict[str, Any]]) -> dict[str, Any]:
             for task in item.get("tasks") or []:
                 due = task.get("due_date")
                 due_text = due.isoformat() if isinstance(due, date) else due
+                due_time = _due_time_text(task.get("due_time")) if due_text else None
                 conn.execute(
                     """
-                    INSERT INTO tasks (project_id, title, detail, priority, due_date, status, created_at, completed_at)
-                    VALUES (?, ?, ?, ?, ?, 'todo', ?, NULL)
+                    INSERT INTO tasks (
+                        project_id, title, detail, priority, due_date, due_time,
+                        reminded_60, reminded_30, status, created_at, completed_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, 0, 0, 'todo', ?, NULL)
                     """,
                     (
                         project_id,
@@ -569,6 +657,7 @@ def import_draft(projects: list[dict[str, Any]]) -> dict[str, Any]:
                         task.get("detail") or "",
                         task.get("priority") or "medium",
                         due_text,
+                        due_time,
                         now_iso(),
                     ),
                 )
@@ -772,6 +861,18 @@ def append_llm_log(
             """,
             (LLM_LOG_KEEP,),
         )
+
+
+def mark_due_reminded(task_id: int, *, slot: int) -> None:
+    """把任务的截止提醒档标记为已处理。"""
+    if slot == 30:
+        sql = "UPDATE tasks SET reminded_60 = 1, reminded_30 = 1 WHERE id = ?"
+    elif slot == 60:
+        sql = "UPDATE tasks SET reminded_60 = 1 WHERE id = ?"
+    else:
+        raise ValueError("提醒档无效")
+    with connect() as conn:
+        conn.execute(sql, (int(task_id),))
 
 
 def list_llm_logs() -> list[dict[str, Any]]:

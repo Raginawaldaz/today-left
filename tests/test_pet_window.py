@@ -214,6 +214,16 @@ def test_display_bubble_prefers_reaction_and_hides_when_sleeping() -> None:
     assert display_bubble(snapshot) == "还差 3 件"
 
 
+def test_display_bubble_prefers_due_reminder_over_status() -> None:
+    snapshot = {
+        "logged_in": True,
+        "counts": {"overdue": 2, "remaining": 5, "done_today": 0, "drafts": 0},
+    }
+    reminder = "写周报还有1小时，记得做"
+    assert display_bubble(snapshot, reaction=reminder) == reminder
+    assert display_bubble(snapshot) == "逾期 2 件啦!"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")
 def test_loaded_sprite_does_not_lock_source_file(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))

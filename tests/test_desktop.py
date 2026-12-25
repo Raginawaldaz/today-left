@@ -7,6 +7,7 @@ import pytest
 from app.desktop import (
     APP_USER_MODEL_ID,
     DesktopApi,
+    deliver_due_reminder,
     find_free_port,
     is_safe_weekly_export_filename,
     set_windows_app_user_model_id,
@@ -221,3 +222,34 @@ def test_export_weekly_report_rejects_unsafe_name(monkeypatch: pytest.MonkeyPatc
     result = DesktopApi().export_weekly_report("../evil.txt", REPORT_TEXT)
     assert result == {"ok": False}
     assert called["dialog"] is False
+
+
+class FakeSpeakPet:
+    def __init__(self, visible: bool) -> None:
+        self.visible = visible
+        self.spoken: list[str] = []
+
+    def speak_due_reminder(self, text: str) -> bool:
+        if not self.visible:
+            return False
+        self.spoken.append(text)
+        return True
+
+
+def test_deliver_due_reminder_speaks_when_pet_visible(monkeypatch: pytest.MonkeyPatch) -> None:
+    pet = FakeSpeakPet(True)
+    popped: list[str] = []
+    monkeypatch.setattr("app.desktop.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("app.desktop.show_due_popup", lambda text: popped.append(text))
+    deliver_due_reminder("写周报还有1小时，记得做", pet)
+    assert pet.spoken == ["写周报还有1小时，记得做"]
+    assert popped == []
+
+
+def test_deliver_due_reminder_pops_when_pet_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    pet = FakeSpeakPet(False)
+    popped: list[str] = []
+    monkeypatch.setattr("app.desktop.show_due_popup", lambda text: popped.append(text))
+    deliver_due_reminder("写周报还有半小时，记得做", pet)
+    assert pet.spoken == []
+    assert popped == ["写周报还有半小时，记得做"]

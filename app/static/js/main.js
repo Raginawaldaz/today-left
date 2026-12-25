@@ -122,6 +122,8 @@ function clearWorkspace() {
 
 function resetQuickDue() {
   $("quick-due").value = localTodayIso();
+  const dueTime = $("quick-due-time");
+  if (dueTime) dueTime.value = "";
 }
 
 async function enterApp(status) {
@@ -174,14 +176,16 @@ function bind() {
     const input = $("quick-title");
     const title = input.value.trim();
     const dueDate = $("quick-due").value;
+    const dueTime = $("quick-due-time") ? $("quick-due-time").value : "";
     if (!title) return;
     try {
       if (state.view === "project" && state.projectId) {
         const payload = { title, project_id: state.projectId, priority: "medium" };
         if (dueDate) payload.due_date = dueDate;
+        if (dueDate && dueTime) payload.due_time = dueTime;
         await api.createTask(payload);
       } else {
-        await quickAdd(title, dueDate);
+        await quickAdd(title, dueDate, dueTime);
         if (state.view !== "today") {
           openToday();
           input.value = "";

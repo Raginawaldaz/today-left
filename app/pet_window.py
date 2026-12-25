@@ -22,6 +22,7 @@ from app.pet_motion import (
     ACTION_PETTED,
     ACTION_SLEEP,
     ACTION_SPIN,
+    ACTION_URGENT,
     ACTION_STRETCH,
     ACTION_WALK,
     BEHAVIOR_DANCE,
@@ -66,8 +67,9 @@ PET_SIZE_STEP = 2
 PET_SIZE = PET_SIZE_DEFAULT
 PET_PAD = 22
 PET_WINDOW_SIZE = PET_SIZE + PET_PAD * 2
-BUBBLE_WIDTH = 220
-BUBBLE_HEIGHT = 36
+BUBBLE_WIDTH = 320
+BUBBLE_HEIGHT = 56
+DUE_REMINDER_BUBBLE_S = 6.0
 SCREEN_MARGIN = 16
 DRAG_THRESHOLD = 4
 REFRESH_MS = 1500
@@ -468,6 +470,31 @@ class WindowsPet:
             return
         _invoke_on_ui(self._refresh_winforms)
 
+    def announce_due(self, text: str) -> bool:
+        """用气泡说出截止提醒；窗口未打开或已隐藏时返回 False。"""
+        if not self.is_running or self._hidden:
+            return False
+        message = str(text or "").strip()
+        if not message:
+            return False
+        _invoke_on_ui(lambda: self._announce_due_winforms(message))
+        return True
+
+    def _announce_due_winforms(self, text: str) -> None:
+        if self._pet_form is None or self._hidden:
+            return
+        self._wake_if_sleeping()
+        self._reveal_peek()
+        self._perform_action(
+            ACTION_URGENT,
+            bubble=text,
+            duration=DUE_REMINDER_BUBBLE_S,
+            jump=True,
+            symbols=["⏰"],
+        )
+        self._refresh_bubble()
+        self._sync_bubble()
+
     def set_card_open(self, opened: bool) -> None:
         """卡片打开时暂停自主散步和动作。"""
         self._card_open = bool(opened)
@@ -839,7 +866,7 @@ class WindowsPet:
         graphics.DrawEllipse(border, rect)
         font = drawing.Font("Microsoft YaHei UI", 9.0)
         brush = drawing.SolidBrush(drawing.Color.FromArgb(255, 29, 25, 20))
-        layout = drawing.RectangleF(10, 6, BUBBLE_WIDTH - 20, BUBBLE_HEIGHT - 10)
+        layout = drawing.RectangleF(12, 6, BUBBLE_WIDTH - 24, BUBBLE_HEIGHT - 12)
         fmt = drawing.StringFormat()
         fmt.Alignment = drawing.StringAlignment.Center
         fmt.LineAlignment = drawing.StringAlignment.Center

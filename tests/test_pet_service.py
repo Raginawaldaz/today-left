@@ -67,6 +67,7 @@ def test_quick_add_defaults_due_today(client) -> None:
     created = pet_service.quick_add("  买牛奶  ")
     assert created["title"] == "买牛奶"
     assert created["due_date"] == date.today().isoformat()
+    assert created["due_time"] is None
     assert created["status"] == "todo"
     board = pet_service.pet_snapshot()
     assert [item["title"] for item in board["due_today"]] == ["买牛奶"]
