@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+from app.agent.file_changes import DirSnapshot, FileChange, diff_snapshots, take_snapshot
 from app.agent.harness import (
     HarnessError,
     HarnessLoginError,
@@ -17,6 +18,8 @@ from app.agent.harness import (
 from app.agent.session_publish import clip_session_title
 from app.agent.registry import get_harness
 from app.core.logging_setup import get_logger
+
+FilesCallback = Callable[[int, list[FileChange]], None]
 
 STATUS_IDLE = "idle"
 STATUS_RUNNING = "running"
@@ -82,10 +85,12 @@ class AgentJobRunner:
         task_id: int | None = None,
         options: RunOptions | None = None,
         on_success: Callable[[str], int | None] | None = None,
+        on_files: FilesCallback | None = None,
     ) -> dict[str, Any]:
         """启动一次任务；已有任务在跑时拒绝。
 
         on_success 在成功且未被取消时调用，返回新记下的任务 id（没有则返回 None）。
+        on_files 在结束时带着本次新建、修改的文件和任务 id 调用。
         """
         harness = get_harness(harness_id)
         if harness is None:
@@ -114,7 +119,7 @@ class AgentJobRunner:
         run_options = replace(self._options, session_title=self._session_title)
         worker = threading.Thread(
             target=self._run_job,
-            args=(harness, prompt, cwd, run_options, on_success),
+            args=(harness, prompt, cwd, run_options, on_success, on_files),
             name="agent-job",
             daemon=True,
         )
@@ -143,21 +148,47 @@ class AgentJobRunner:
         cwd: str,
         options: RunOptions,
         on_success: Callable[[str], int | None] | None = None,
+        on_files: FilesCallback | None = None,
     ) -> None:
+        before = take_snapshot(cwd) if on_files is not None else None
         try:
             result = self._run_with_login_retry(harness, prompt, cwd, options)
         except HarnessError as exc:
             self._remember_session(harness, cwd)
+            self._record_files(on_files, before, cwd, None)
             self._finish_error(exc.detail)
             return
         except Exception:
             get_logger().exception("agent_job_failed")
             self._remember_session(harness, cwd)
+            self._record_files(on_files, before, cwd, None)
             self._finish_error("Agent 执行失败")
             return
         self._remember_session(harness, cwd)
         recorded_task_id = None if self._is_cancel_requested() else self._record_success(on_success, result)
+        self._record_files(on_files, before, cwd, recorded_task_id)
         self._finish_success(result, recorded_task_id)
+
+    def _record_files(
+        self,
+        on_files: FilesCallback | None,
+        before: DirSnapshot | None,
+        cwd: str,
+        recorded_task_id: int | None,
+    ) -> None:
+        """结束时比较前后快照，把变动的文件交给调用方记到任务上；失败只记日志。"""
+        if on_files is None or before is None:
+            return
+        with self._lock:
+            task_id = self._task_id if self._task_id is not None else recorded_task_id
+        if task_id is None:
+            return
+        try:
+            changes = diff_snapshots(before, take_snapshot(cwd))
+            if changes:
+                on_files(task_id, changes)
+        except Exception:
+            get_logger().exception("agent_job_files_failed")
 
     def _record_success(
         self,
@@ -383,9 +414,10 @@ def start_job(
     task_id: int | None = None,
     options: RunOptions | None = None,
     on_success: Callable[[str], int | None] | None = None,
+    on_files: FilesCallback | None = None,
 ) -> dict[str, Any]:
     """启动一次 Agent 任务。"""
-    return _RUNNER.start(harness_id, prompt, cwd, task_id, options, on_success)
+    return _RUNNER.start(harness_id, prompt, cwd, task_id, options, on_success, on_files)
 
 
 def open_recorded_session(task_id: int | None = None) -> dict[str, Any]:

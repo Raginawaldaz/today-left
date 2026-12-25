@@ -24,6 +24,8 @@ AI_SOURCE_COLUMNS = (
 )
 COMPLETED_DATE_LEN = 10
 UNASSIGNED_PROJECT_NAME = "无项目"
+TASK_FILES_MAX = 50
+TASK_FILE_MANUAL = "manual"
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -62,7 +64,16 @@ CREATE TABLE IF NOT EXISTS account_settings (
     ai_source TEXT NOT NULL DEFAULT 'api',
     ai_agent_id TEXT NOT NULL DEFAULT '',
     ai_agent_model TEXT NOT NULL DEFAULT '',
-    ai_agent_effort TEXT NOT NULL DEFAULT ''
+    ai_agent_effort TEXT NOT NULL DEFAULT '',
+    unassigned_folder_path TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS task_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL,
+    UNIQUE (task_id, path)
 );
 CREATE TABLE IF NOT EXISTS llm_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,6 +174,11 @@ def _ensure_account_settings_columns(conn: sqlite3.Connection) -> None:
             conn.execute(
                 f"ALTER TABLE account_settings ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'"
             )
+    if "unassigned_folder_path" not in columns:
+        conn.execute(
+            "ALTER TABLE account_settings "
+            "ADD COLUMN unassigned_folder_path TEXT NOT NULL DEFAULT ''"
+        )
 
 
 def _migrate_completed_dates(conn: sqlite3.Connection) -> None:
@@ -762,7 +778,7 @@ def list_completed_tasks_on_dates(dates: list[str]) -> list[dict[str, Any]]:
     params: list[Any] = [COMPLETED_DATE_LEN, *days]
     with connect() as conn:
         rows = conn.execute(sql, params).fetchall()
-    return [_weekly_task_from_row(row) for row in rows]
+    return _attach_task_files([_weekly_task_from_row(row) for row in rows])
 
 
 def list_incomplete_tasks() -> list[dict[str, Any]]:
@@ -787,7 +803,128 @@ def get_tasks_by_ids(task_ids: list[int]) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(sql, unique_ids).fetchall()
     found = {int(row["id"]): _weekly_task_from_row(row) for row in rows}
-    return [found[task_id] for task_id in unique_ids if task_id in found]
+    return _attach_task_files([found[task_id] for task_id in unique_ids if task_id in found])
+
+
+def _task_file_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    path = str(row["path"])
+    return {
+        "id": int(row["id"]),
+        "task_id": int(row["task_id"]),
+        "path": path,
+        "name": Path(path).name or path,
+        "source": str(row["source"]),
+    }
+
+
+def _attach_task_files(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """给周报用的任务补上关联文件列表。"""
+    grouped = list_task_files_map([int(task["id"]) for task in tasks])
+    for task in tasks:
+        task["files"] = grouped.get(int(task["id"]), [])
+    return tasks
+
+
+def list_task_files_map(task_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """按任务 id 分组返回关联文件。"""
+    ids = sorted({int(item) for item in task_ids})
+    if not ids:
+        return {}
+    sql = (
+        "SELECT * FROM task_files WHERE task_id IN ("
+        + _placeholders(len(ids))
+        + ") ORDER BY id"
+    )
+    with connect() as conn:
+        rows = conn.execute(sql, ids).fetchall()
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for row in rows:
+        item = _task_file_from_row(row)
+        grouped.setdefault(item["task_id"], []).append(item)
+    return grouped
+
+
+def list_task_files(task_id: int) -> list[dict[str, Any]]:
+    """返回一个任务关联的文件。"""
+    return list_task_files_map([task_id]).get(int(task_id), [])
+
+
+def get_task_file(file_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM task_files WHERE id = ?", (int(file_id),)).fetchone()
+    return _task_file_from_row(row) if row else None
+
+
+def add_task_file(task_id: int, path: str, source: str) -> dict[str, Any] | None:
+    """给任务挂一个文件；已存在时保留原记录，只把手动来源提升优先级。"""
+    with connect() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM task_files WHERE task_id = ?", (int(task_id),)
+        ).fetchone()[0]
+        existing = conn.execute(
+            "SELECT id FROM task_files WHERE task_id = ? AND path = ?",
+            (int(task_id), path),
+        ).fetchone()
+        if existing is None and int(count) >= TASK_FILES_MAX:
+            return None
+        if existing is None:
+            conn.execute(
+                "INSERT INTO task_files (task_id, path, source, created_at) VALUES (?, ?, ?, ?)",
+                (int(task_id), path, source, now_iso()),
+            )
+        elif source == TASK_FILE_MANUAL:
+            conn.execute(
+                "UPDATE task_files SET source = ? WHERE id = ?",
+                (source, int(existing["id"])),
+            )
+        row = conn.execute(
+            "SELECT * FROM task_files WHERE task_id = ? AND path = ?",
+            (int(task_id), path),
+        ).fetchone()
+    return _task_file_from_row(row) if row else None
+
+
+def remove_task_file(task_id: int, file_id: int) -> bool:
+    """只删除记录，不动磁盘文件。"""
+    with connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM task_files WHERE id = ? AND task_id = ?",
+            (int(file_id), int(task_id)),
+        )
+        return cur.rowcount > 0
+
+
+def list_done_task_file_paths() -> set[str]:
+    """已完成任务关联的全部文件路径，用来避免在文件夹列表里重复出现。"""
+    sql = """
+    SELECT task_files.path FROM task_files
+    JOIN tasks ON tasks.id = task_files.task_id
+    WHERE tasks.status = 'done'
+    """
+    with connect() as conn:
+        rows = conn.execute(sql).fetchall()
+    return {str(row["path"]) for row in rows}
+
+
+def load_unassigned_folder() -> str:
+    """“无项目”分组关联的文件夹路径。"""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT unassigned_folder_path FROM account_settings WHERE id = 1"
+        ).fetchone()
+    if row is None:
+        return ""
+    return str(row["unassigned_folder_path"] or "")
+
+
+def save_unassigned_folder(path: str) -> str:
+    text = str(path or "")
+    with connect() as conn:
+        conn.execute(
+            "UPDATE account_settings SET unassigned_folder_path = ? WHERE id = 1",
+            (text,),
+        )
+    return text
 
 
 def list_git_bound_projects() -> list[dict[str, Any]]:

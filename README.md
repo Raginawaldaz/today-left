@@ -73,12 +73,15 @@ Type a task in the box at the top and press Enter to add it. You can pick a due 
 
 The sidebar lets you create, edit, archive, and unarchive projects. Archived projects are kept in their own section. Deleting a project keeps its tasks; they become unassigned.
 
-A project can be linked to a local Git folder. The weekly report then reads that repository's commits, and the folder is also the default working directory when you hand a task to an agent.
+A project (and the "no project" group on the weekly page) can be linked to a local folder. The weekly report then lists the files created or changed on the selected days; if the folder is a Git repository, it reads the commits instead. The folder is also the default working directory when you hand a task to an agent.
+
+Tasks can have linked files: when an agent runs a task, files it creates or changes in the working directory are recorded on the task automatically, and you can add or remove files by hand in the task editor (removing only deletes the record, never the file).
 
 ### Weekly report
 
 Pick this week, last week, the last 7 days, or a custom range. The page lists, day by day, the tasks you finished and the commits in linked repositories. Tick what to include.
 
+- Files are sent to the AI by name and date only. Tick "read content" on a single file (modern Word, Excel, PowerPoint, txt, md, csv) to include a text excerpt; PDF and legacy Office formats are name-only
 - Only commit metadata is read (message, time, author). The repository is not copied, source diffs are not read, and merge commits are skipped
 - Only your own commits are shown by default. Fill in your Git name and email on the Settings page; if you leave them empty, the repository's own Git config is used
 - You can add your unfinished tasks as reference

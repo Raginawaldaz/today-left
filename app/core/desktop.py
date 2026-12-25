@@ -116,6 +116,18 @@ def _choose_directory() -> str | None:
     return str(selected[0])
 
 
+def _choose_files() -> list[str] | None:
+    """弹出系统文件选择框，可多选；取消时返回 None。"""
+    if not webview.windows:
+        raise RuntimeError("桌面窗口未就绪")
+    selected = webview.windows[0].create_file_dialog(
+        webview.FileDialog.OPEN, allow_multiple=True
+    )
+    if not selected:
+        return None
+    return [str(item) for item in selected]
+
+
 def _choose_export_directory() -> str | None:
     """兼容旧调用：选择周报导出目录。"""
     return _choose_directory()
@@ -234,6 +246,21 @@ class DesktopApi:
         if selected is None:
             return {"ok": False, "cancelled": True}
         return {"ok": True, "path": selected}
+
+    def choose_task_files(self) -> dict[str, bool | list[str]]:
+        """选择要关联到任务的文件，可多选。
+
+        Returns:
+            成功时带路径列表；取消时 cancelled 为 True；失败时仅 ok 为 False。
+        """
+        try:
+            selected = _choose_files()
+        except Exception:
+            get_logger().error("task_file_dialog_failed")
+            return {"ok": False}
+        if selected is None:
+            return {"ok": False, "cancelled": True}
+        return {"ok": True, "paths": selected}
 
 
 class DesktopWindow(Protocol):

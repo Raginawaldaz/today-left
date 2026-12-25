@@ -379,7 +379,26 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
 .weekly-git-files summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .weekly-commit { background: var(--surface); }
 .git-bind-row { display: flex; gap: 8px; align-items: center; }
-.git-bind-row input { flex: 1; }
+.git-bind-row input { flex: 1; min-width: 0; }
+.weekly-task-main { cursor: pointer; }
+.weekly-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: 12px;
+}
+.weekly-file-name { font-weight: 600; overflow-wrap: anywhere; }
+.weekly-read-toggle { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; margin-top: 6px; }
+.weekly-file-row .weekly-read-toggle { margin-top: 0; }
+.weekly-read-toggle input { margin: 0; }
+.weekly-unassigned-bind { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-top: var(--space-4); font-size: 13px; }
+.task-file-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.task-file-item { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-size: 13px; }
+.task-file-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .settings-card h2 { margin: 0 0 8px; font-size: 16px; }
 .pet-name-row { display: flex; gap: 8px; align-items: center; }
 .pet-name-row input { flex: 1; }

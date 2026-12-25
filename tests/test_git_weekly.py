@@ -299,12 +299,19 @@ def test_project_bind_and_invalid_path(client, tmp_path: Path):
 
     plain = tmp_path / "not-git"
     plain.mkdir()
-    rejected = client.patch(
+    accepted = client.patch(
         f"/api/projects/{created['id']}",
         json={"git_repo_path": str(plain)},
     )
+    assert accepted.status_code == 200
+    assert Path(accepted.json()["git_repo_path"]).resolve() == plain.resolve()
+
+    rejected = client.patch(
+        f"/api/projects/{created['id']}",
+        json={"git_repo_path": str(tmp_path / "missing-folder")},
+    )
     assert rejected.status_code == 400
-    assert "Git" in rejected.json()["detail"]
+    assert "不存在" in rejected.json()["detail"]
 
     cleared = client.patch(
         f"/api/projects/{created['id']}",

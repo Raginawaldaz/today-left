@@ -401,6 +401,7 @@ WEEKLY_REPORT_PROMPT_MAX = 8000
 WEEKLY_REPORT_DATES_MAX = 366
 WEEKLY_REPORT_TASK_IDS_MAX = 500
 WEEKLY_REPORT_GIT_HASHES_MAX = 500
+WEEKLY_REPORT_FILES_MAX = 500
 WeeklyReportMode = Literal["ai", "plain"]
 
 
@@ -408,6 +409,7 @@ class WeeklyReportDateCount(BaseModel):
     date: str
     count: int
     git_count: int = 0
+    file_count: int = 0
 
 
 class WeeklyReportDatesOut(BaseModel):
@@ -421,6 +423,13 @@ class WeeklyReportTasksRequest(BaseModel):
     only_my_commits: bool = True
 
 
+class WeeklyReportTaskFileOut(BaseModel):
+    id: int
+    name: str
+    source: str
+    readable: bool = False
+
+
 class WeeklyReportTaskOut(BaseModel):
     id: int
     project_id: int | None
@@ -432,6 +441,15 @@ class WeeklyReportTaskOut(BaseModel):
     status: TaskStatus
     completed_at: str | None = None
     completed_date: str = ""
+    files: list[WeeklyReportTaskFileOut] = Field(default_factory=list)
+
+
+class WeeklyReportFolderFileOut(BaseModel):
+    rel: str
+    name: str
+    date: str
+    kind: str
+    readable: bool = False
 
 
 class WeeklyReportGitFileOut(BaseModel):
@@ -456,8 +474,10 @@ class WeeklyReportGitProjectOut(BaseModel):
     project_id: int
     project_name: str
     git_repo_path: str = ""
+    kind: str = "git"
     warning: str = ""
     commits: list[WeeklyReportGitCommitOut] = Field(default_factory=list)
+    files: list[WeeklyReportFolderFileOut] = Field(default_factory=list)
 
 
 class WeeklyReportTasksOut(BaseModel):
@@ -469,6 +489,43 @@ class WeeklyReportTasksOut(BaseModel):
 class WeeklyReportGitSelect(BaseModel):
     project_id: int
     hashes: list[str] = Field(default_factory=list, max_length=WEEKLY_REPORT_GIT_HASHES_MAX)
+
+
+class WeeklyReportFolderSelect(BaseModel):
+    project_id: int
+    paths: list[str] = Field(default_factory=list, max_length=WEEKLY_REPORT_FILES_MAX)
+    read_paths: list[str] = Field(default_factory=list, max_length=WEEKLY_REPORT_FILES_MAX)
+
+
+class UnassignedFolderUpdate(BaseModel):
+    path: str = Field(default="", max_length=GIT_REPO_PATH_MAX)
+
+    @field_validator("path")
+    @classmethod
+    def path_ok(cls, value: str) -> str:
+        return value.strip()
+
+
+class UnassignedFolderOut(BaseModel):
+    path: str = ""
+
+
+class TaskFileCreate(BaseModel):
+    path: str = Field(min_length=1, max_length=GIT_REPO_PATH_MAX)
+
+    @field_validator("path")
+    @classmethod
+    def path_ok(cls, value: str) -> str:
+        return _strip_required(value, "文件路径")
+
+
+class TaskFileOut(BaseModel):
+    id: int
+    task_id: int
+    path: str
+    name: str
+    source: str
+    exists: bool = True
 
 
 class WeeklyReportPromptUpdate(BaseModel):
@@ -490,6 +547,8 @@ class WeeklyReportGenerateRequest(BaseModel):
     prompt: str = Field(default="", max_length=WEEKLY_REPORT_PROMPT_MAX)
     mode: WeeklyReportMode
     git_commits: list[WeeklyReportGitSelect] = Field(default_factory=list)
+    folder_files: list[WeeklyReportFolderSelect] = Field(default_factory=list)
+    task_file_read_ids: list[int] = Field(default_factory=list, max_length=WEEKLY_REPORT_FILES_MAX)
     dates: list[date] = Field(default_factory=list, max_length=WEEKLY_REPORT_DATES_MAX)
     only_my_commits: bool = True
 

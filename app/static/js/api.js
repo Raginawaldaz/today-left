@@ -43,6 +43,12 @@ export const api = {
   createTask: (payload) => request("/api/tasks", { method: "POST", body: JSON.stringify(payload) }),
   updateTask: (id, payload) => request(`/api/tasks/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   deleteTask: (id) => request(`/api/tasks/${id}`, { method: "DELETE" }),
+  taskFiles: (id) => request(`/api/tasks/${id}/files`),
+  addTaskFile: (id, path) => request(`/api/tasks/${id}/files`, { method: "POST", body: JSON.stringify({ path }) }),
+  removeTaskFile: (id, fileId) => request(`/api/tasks/${id}/files/${fileId}`, { method: "DELETE" }),
+  unassignedFolder: () => request("/api/weekly-report/unassigned-folder"),
+  saveUnassignedFolder: (path) =>
+    request("/api/weekly-report/unassigned-folder", { method: "PUT", body: JSON.stringify({ path }) }),
   restoreTask: (payload) => request("/api/tasks/restore", { method: "POST", body: JSON.stringify(payload) }),
   settings: () => request("/api/settings"),
   saveSettings: (payload) => request("/api/settings", { method: "PUT", body: JSON.stringify(payload) }),
