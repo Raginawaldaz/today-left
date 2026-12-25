@@ -205,6 +205,29 @@ body {
   word-break: break-word;
 }
 
+.confirm-prompt-label {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.confirm textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  max-height: 160px;
+  margin: 0 0 8px;
+  resize: vertical;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.45;
+  background: #fff;
+}
+
 .confirm-actions {
   display: flex;
   justify-content: flex-end;

@@ -35,7 +35,7 @@ function setLoggedIn(loggedIn) {
   if (!loggedIn) {
     $("groups").replaceChildren();
     $("agent-status").hidden = true;
-    $("agent-confirm").hidden = true;
+    hideConfirm();
   }
 }
 
@@ -324,14 +324,21 @@ async function refreshAgent() {
   renderAgentUi(await client.agent_status());
 }
 
-function showConfirm(text, payload) {
+function confirmHintText(cwd) {
+  return `将以当前用户权限启动 ${harnessName()}，在以下目录执行，并可能改文件、跑命令：\n${cwd}`;
+}
+
+function showConfirm(text, prompt, payload) {
   pendingDispatch = payload;
   $("confirm-text").textContent = text;
+  $("confirm-prompt").value = prompt || "";
   $("agent-confirm").hidden = false;
+  $("confirm-prompt").focus();
 }
 
 function hideConfirm() {
   pendingDispatch = null;
+  $("confirm-prompt").value = "";
   $("agent-confirm").hidden = true;
 }
 
@@ -371,7 +378,8 @@ async function beginTaskDispatch(task) {
   const cwd = await ensureWorkdir(prepared.cwd);
   if (!cwd) return;
   showConfirm(
-    `将以当前用户权限启动 ${harnessName()}，在以下目录执行，并可能改文件、跑命令：\n${cwd}\n任务：${task.title}`,
+    confirmHintText(cwd),
+    prepared.prompt || `任务：${task.title}`,
     { kind: "task", taskId: task.id, cwd, harnessId: currentHarnessId() },
   );
 }
@@ -384,21 +392,25 @@ async function beginPromptDispatch(text) {
   const cwd = await ensureWorkdir("");
   if (!cwd) return;
   showConfirm(
-    `将以当前用户权限启动 ${harnessName()}，在以下目录执行，并可能改文件、跑命令：\n${cwd}\n内容：${text}`,
-    { kind: "prompt", text, cwd, harnessId: currentHarnessId() },
+    confirmHintText(cwd),
+    text,
+    { kind: "prompt", cwd, harnessId: currentHarnessId() },
   );
 }
 
 async function confirmDispatch() {
   const client = api();
   const pending = pendingDispatch;
+  const prompt = $("confirm-prompt").value.trim();
+  if (!pending) return;
+  if (!prompt) return;
   hideConfirm();
-  if (!client || !pending) return;
+  if (!client) return;
   let result;
   if (pending.kind === "task") {
-    result = await client.dispatch_task(pending.taskId, pending.harnessId, pending.cwd);
+    result = await client.dispatch_task(pending.taskId, pending.harnessId, pending.cwd, prompt);
   } else {
-    result = await client.dispatch_prompt(pending.text, pending.cwd, pending.harnessId);
+    result = await client.dispatch_prompt(prompt, pending.cwd, pending.harnessId);
   }
   if (!result || !result.ok) {
     showBottomMessage((result && result.detail) || "派发失败");

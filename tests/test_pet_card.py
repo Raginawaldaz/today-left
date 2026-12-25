@@ -203,3 +203,72 @@ def test_card_dispatch_task_without_repo_asks_for_folder(client) -> None:
     assert missing["need_workdir"] is True
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
+
+
+def _task_with_repo(client, tmp_path, title: str, detail: str = "") -> int:
+    """创建带本地仓库路径的任务，返回任务 id。"""
+    from app.core import db
+
+    project = client.post("/api/projects", json={"name": "仓库项目"}).json()
+    db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
+    payload = {"title": title, "project_id": project["id"]}
+    if detail:
+        payload["detail"] = detail
+    created = client.post("/api/tasks", json=payload)
+    assert created.status_code == 201
+    return int(created.json()["id"])
+
+
+def test_card_task_prompt_includes_detail(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    note = "准备把inkbot的知识库更新然后准备上线"
+    task_id = _task_with_repo(client, tmp_path, "inkbot上线", note)
+    api, _calls = _api()
+    prepared = api.prepare_task(task_id)
+    assert prepared["ok"] is True
+    assert "任务：inkbot上线" in prepared["prompt"]
+    assert f"备注：{note}" in prepared["prompt"]
+    assert "请在当前工作目录完成这件事" not in prepared["prompt"]
+    started = api.dispatch_task(task_id, "fake")
+    assert started["ok"] is True
+    _wait_job()
+    prompt, _cwd = fake.runs[0]
+    assert "任务：inkbot上线" in prompt
+    assert f"备注：{note}" in prompt
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_uses_edited_prompt(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    task_id = _task_with_repo(client, tmp_path, "原始标题", "原始备注")
+    api, _calls = _api()
+    started = api.dispatch_task(task_id, "fake", str(tmp_path), "改过的提示词")
+    assert started["ok"] is True
+    snap = _wait_job()
+    assert snap["task_id"] == task_id
+    prompt, _cwd = fake.runs[0]
+    assert "改过的提示词" in prompt
+    assert "原始标题" not in prompt
+    assert "原始备注" not in prompt
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_rejects_blank_or_long_prompt(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    task_id = _task_with_repo(client, tmp_path, "校验任务")
+    api, _calls = _api()
+    blank = api.dispatch_task(task_id, "fake", str(tmp_path), "   ")
+    assert blank["ok"] is False
+    assert blank["detail"] == "请输入要交给 Agent 的内容"
+    too_long = api.dispatch_task(task_id, "fake", str(tmp_path), "x" * 4001)
+    assert too_long["ok"] is False
+    assert too_long["detail"] == "内容过长"
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)

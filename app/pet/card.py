@@ -84,7 +84,7 @@ class PetCardApi:
         return select_harness(str(harness_id or ""))
 
     def prepare_task(self, task_id: int) -> dict[str, Any]:
-        """解析任务默认工作目录。"""
+        """解析任务默认工作目录与确认提示词。"""
         try:
             return prepare_task(int(task_id))
         except (TypeError, ValueError):
@@ -95,10 +95,16 @@ class PetCardApi:
         task_id: int,
         harness_id: str = "",
         cwd: str = "",
+        prompt: str = "",
     ) -> dict[str, Any]:
-        """把已有任务交给 Agent。"""
+        """把已有任务交给 Agent，可带上确认框改过的提示词。"""
         try:
-            return dispatch_task(int(task_id), str(harness_id or ""), str(cwd or ""))
+            return dispatch_task(
+                int(task_id),
+                str(harness_id or ""),
+                str(cwd or ""),
+                str(prompt or ""),
+            )
         except (TypeError, ValueError):
             return {"ok": False, "detail": "任务无效"}
 

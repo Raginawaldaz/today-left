@@ -52,7 +52,7 @@ def agent_status() -> dict[str, Any]:
 
 
 def prepare_task(task_id: int) -> dict[str, Any]:
-    """解析任务默认工作目录；没有可用目录时要求用户选择。"""
+    """解析任务默认工作目录，并返回确认框可编辑的提示词。"""
 
     def load() -> dict[str, Any]:
         task = db.get_task(int(task_id))
@@ -65,13 +65,19 @@ def prepare_task(task_id: int) -> dict[str, Any]:
             "title": str(task["title"]),
             "cwd": cwd or "",
             "need_workdir": not bool(cwd),
+            "prompt": build_task_user_prompt(task),
         }
 
     return _safe_store(load)
 
 
-def dispatch_task(task_id: int, harness_id: str = "", cwd: str = "") -> dict[str, Any]:
-    """把已有任务交给指定 harness。"""
+def dispatch_task(
+    task_id: int,
+    harness_id: str = "",
+    cwd: str = "",
+    prompt: str = "",
+) -> dict[str, Any]:
+    """把已有任务交给指定 harness；可带上确认框改过的提示词。"""
 
     def load() -> dict[str, Any]:
         task = db.get_task(int(task_id))
@@ -85,9 +91,11 @@ def dispatch_task(task_id: int, harness_id: str = "", cwd: str = "") -> dict[str
             workdir = _project_repo_dir(_optional_project_id(task.get("project_id")))
         if not workdir:
             return {"ok": False, "need_workdir": True, "detail": NEED_WORKDIR}
-        prompt = build_task_prompt(task)
+        run_prompt, error = _resolve_task_prompt(task, prompt)
+        if error:
+            return error
         chosen = resolve_harness_id(harness_id)
-        started = start_job(chosen, prompt, workdir, int(task["id"]))
+        started = start_job(chosen, run_prompt, workdir, int(task["id"]))
         started["cwd"] = workdir
         return started
 
@@ -108,7 +116,7 @@ def dispatch_prompt(text: str, cwd: str, harness_id: str = "") -> dict[str, Any]
         workdir = _resolve_workdir(cwd)
         if not workdir:
             return {"ok": False, "detail": INVALID_WORKDIR}
-        prompt = f"{PROMPT_RULE}\n\n{clean}"
+        prompt = wrap_user_prompt(clean)
         chosen = resolve_harness_id(harness_id)
         started = start_job(chosen, prompt, workdir)
         started["cwd"] = workdir
@@ -156,16 +164,42 @@ def cancel_agent() -> dict[str, Any]:
     return cancel_job()
 
 
-def build_task_prompt(task: dict[str, Any]) -> str:
-    """用任务标题、详情和项目名组装执行说明。"""
-    lines = [PROMPT_RULE, "", f"任务：{str(task.get('title') or '').strip()}"]
+def wrap_user_prompt(text: str) -> str:
+    """给用户提示词加上当前工作目录执行规则。"""
+    return f"{PROMPT_RULE}\n\n{text}"
+
+
+def build_task_user_prompt(task: dict[str, Any]) -> str:
+    """组装确认框预填内容：标题、备注和项目名。"""
+    lines = [f"任务：{str(task.get('title') or '').strip()}"]
     detail = str(task.get("detail") or "").strip()
     if detail:
-        lines.append(f"详情：{detail}")
+        lines.append(f"备注：{detail}")
     project_name = str(task.get("project_name") or "").strip()
     if project_name:
         lines.append(f"项目：{project_name}")
     return "\n".join(lines)
+
+
+def build_task_prompt(task: dict[str, Any]) -> str:
+    """用任务标题、备注和项目名组装完整执行说明。"""
+    return wrap_user_prompt(build_task_user_prompt(task))
+
+
+def _resolve_task_prompt(
+    task: dict[str, Any],
+    prompt: str,
+) -> tuple[str, dict[str, Any] | None]:
+    """优先使用确认框改过的提示词；未传时按任务自动组装。"""
+    raw = str(prompt or "")
+    custom = raw.strip()
+    if not raw:
+        return build_task_prompt(task), None
+    if not custom:
+        return "", {"ok": False, "detail": EMPTY_PROMPT}
+    if len(custom) > PROMPT_LIMIT:
+        return "", {"ok": False, "detail": "内容过长"}
+    return wrap_user_prompt(custom), None
 
 
 def existing_directory(path: str) -> str | None:
