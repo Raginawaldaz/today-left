@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Literal
 
@@ -20,6 +21,21 @@ def _strip_required(value: str, field: str) -> str:
 
 GIT_REPO_PATH_MAX = 1000
 GIT_AUTHOR_FIELD_MAX = 2000
+DUE_TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def normalize_due_time(value: object) -> str | None:
+    """把截止时间规范成 HH:MM；空值返回 None。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if len(text) >= 8 and text[2] == ":" and text[5] == ":":
+        text = text[:5]
+    if not DUE_TIME_PATTERN.match(text):
+        raise ValueError("截止时间须为 HH:MM")
+    return text
 
 
 class ProjectCreate(BaseModel):
@@ -87,6 +103,7 @@ class TaskCreate(BaseModel):
     project_id: int | None = None
     priority: Priority = "medium"
     due_date: date | None = None
+    due_time: str | None = None
 
     @field_validator("title")
     @classmethod
@@ -98,6 +115,17 @@ class TaskCreate(BaseModel):
     def detail_ok(cls, value: str) -> str:
         return value.strip()
 
+    @field_validator("due_time", mode="before")
+    @classmethod
+    def due_time_ok(cls, value: object) -> str | None:
+        return normalize_due_time(value)
+
+    @model_validator(mode="after")
+    def due_time_needs_date(self) -> TaskCreate:
+        if self.due_time and self.due_date is None:
+            raise ValueError("截止时间需要先填写截止日期")
+        return self
+
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -106,8 +134,15 @@ class TaskUpdate(BaseModel):
     clear_project: bool = False
     priority: Priority | None = None
     due_date: date | None = None
+    due_time: str | None = None
     clear_due_date: bool = False
+    clear_due_time: bool = False
     status: TaskStatus | None = None
+
+    @field_validator("due_time", mode="before")
+    @classmethod
+    def due_time_ok(cls, value: object) -> str | None:
+        return normalize_due_time(value)
 
     @field_validator("title")
     @classmethod
@@ -132,6 +167,7 @@ class TaskOut(BaseModel):
     detail: str
     priority: Priority
     due_date: date | None
+    due_time: str | None = None
     status: TaskStatus
     created_at: str
     completed_at: str | None

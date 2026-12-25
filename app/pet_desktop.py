@@ -182,6 +182,29 @@ class PetDesktop:
         pet = self._pet
         return True if pet is None else pet.is_hidden
 
+    def pet_visible(self) -> bool:
+        """小羊已启动且当前没有隐藏。"""
+        pet = self._pet
+        if pet is None or not pet_enabled():
+            return False
+        if not getattr(pet, "is_running", False):
+            return False
+        return not bool(pet.is_hidden)
+
+    def speak_due_reminder(self, text: str) -> bool:
+        """桌宠可见时让小羊说出截止提醒。"""
+        if not self.pet_visible():
+            return False
+        pet = self._pet
+        announce = getattr(pet, "announce_due", None)
+        if not callable(announce):
+            return False
+        try:
+            return bool(announce(text))
+        except Exception:
+            get_logger().exception("pet_due_announce_failed")
+            return False
+
     def pet_enabled(self) -> bool:
         """设置或偏好里是否打开桌宠。"""
         return pet_enabled()

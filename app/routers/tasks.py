@@ -32,6 +32,7 @@ def create_task(payload: TaskCreate) -> dict:
             payload.project_id,
             payload.priority,
             payload.due_date,
+            payload.due_time,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

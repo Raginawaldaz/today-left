@@ -309,6 +309,15 @@ export async function openTaskEditor(task, handlers) {
   const due = el("input", { type: "date" });
   if (task && task.due_date) due.value = task.due_date;
   else if (!task) due.value = $("quick-due") ? $("quick-due").value : "";
+  const dueTime = el("input", { type: "time" });
+  if (task && task.due_time) dueTime.value = task.due_time;
+  else if (!task && $("quick-due-time")) dueTime.value = $("quick-due-time").value;
+  const syncDueTime = () => {
+    dueTime.disabled = !due.value;
+    if (!due.value) dueTime.value = "";
+  };
+  due.addEventListener("change", syncDueTime);
+  syncDueTime();
 
   const actions = [
     el("button", { className: "btn btn-ghost", type: "button", text: "取消", onClick: closeDrawer }),
@@ -340,8 +349,13 @@ export async function openTaskEditor(task, handlers) {
       }
       if (projectSelect.value) payload.project_id = Number(projectSelect.value);
       else if (task) payload.clear_project = true;
-      if (due.value) payload.due_date = due.value;
-      else if (task) payload.clear_due_date = true;
+      if (due.value) {
+        payload.due_date = due.value;
+        if (dueTime.value) payload.due_time = dueTime.value;
+        else if (task) payload.clear_due_time = true;
+      } else if (task) {
+        payload.clear_due_date = true;
+      }
       try {
         if (task) await api.updateTask(task.id, payload);
         else await api.createTask(payload);
@@ -359,6 +373,7 @@ export async function openTaskEditor(task, handlers) {
     field("所属项目", projectSelect),
     field("优先级", priority),
     field("截止日期", due),
+    field("截止时间", dueTime),
   ];
   if (task) {
     const dates = el("div", { className: "task-dates" }, [

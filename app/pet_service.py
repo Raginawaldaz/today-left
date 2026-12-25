@@ -57,6 +57,7 @@ def _task_payload(task: dict[str, Any]) -> dict[str, Any]:
         "detail": str(task.get("detail") or ""),
         "priority": str(task["priority"]),
         "due_date": _due_text(task.get("due_date")),
+        "due_time": task.get("due_time"),
         "status": str(task["status"]),
         "created_at": str(task["created_at"]),
         "completed_at": task.get("completed_at"),
@@ -132,6 +133,7 @@ def quick_add(title: str, due_date: str | None = None) -> dict[str, Any]:
             payload.project_id,
             payload.priority,
             payload.due_date,
+            payload.due_time,
         )
         return _task_payload(created)
 

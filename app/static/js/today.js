@@ -83,7 +83,9 @@ export function renderTask(task, today, handlers) {
     const overdue = !done && task.due_date < today;
     meta.append(el("span", {
       className: `due${overdue ? " is-overdue" : ""}`,
-      text: overdue ? `已逾期 · ${formatDue(task.due_date, today)}` : formatDue(task.due_date, today),
+      text: overdue
+        ? `已逾期 · ${formatDue(task.due_date, today, task.due_time)}`
+        : formatDue(task.due_date, today, task.due_time),
     }));
   }
 
@@ -109,9 +111,10 @@ export async function loadToday(handlers) {
   return board;
 }
 
-export async function quickAdd(title, dueDate) {
+export async function quickAdd(title, dueDate, dueTime) {
   const payload = { title, priority: "medium" };
   if (dueDate) payload.due_date = dueDate;
+  if (dueDate && dueTime) payload.due_time = dueTime;
   await api.createTask(payload);
 }
 

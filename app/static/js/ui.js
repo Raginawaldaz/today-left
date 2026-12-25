@@ -39,11 +39,15 @@ export function formatDateLabel(iso) {
   return `${date.getMonth() + 1}月${date.getDate()}日 星期${week}`;
 }
 
-export function formatDue(iso, today) {
+export function formatDue(iso, today, dueTime) {
   if (!iso) return "";
-  if (iso === today) return "今天到期";
-  const date = new Date(`${iso}T00:00:00`);
-  return `${date.getMonth() + 1}月${date.getDate()}日`;
+  let label = "今天到期";
+  if (iso !== today) {
+    const date = new Date(`${iso}T00:00:00`);
+    label = `${date.getMonth() + 1}月${date.getDate()}日`;
+  }
+  if (dueTime) return `${label} ${dueTime}`;
+  return label;
 }
 
 export function priorityLabel(priority) {
