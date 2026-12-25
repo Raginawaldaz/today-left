@@ -19,7 +19,7 @@ from app.pet.window import (
 
 WINDOWS_PLATFORM = "win32"
 CARD_WIDTH = 360
-CARD_HEIGHT = 600
+CARD_HEIGHT = 680
 CARD_GAP = 8
 CARD_TITLE = "today-left-pet-card"
 

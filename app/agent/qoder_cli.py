@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.agent.cli_harness import CliHarness, decode_json_object, home_and_npm_candidates, resolve_launch
+from app.agent.harness import RunOptions
 
 HARNESS_ID = "qoder"
 DISPLAY_NAME = "Qoder"
@@ -37,7 +38,7 @@ class QoderCliHarness(CliHarness):
         """查找官方 qodercli 入口，跳过 Qoder IDE。"""
         return find_qoder_launch(CLI_NAMES, _cli_candidates(), _is_qoder_ide)
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；允许改文件，不跳过权限检查。"""
         return [
             "-p",

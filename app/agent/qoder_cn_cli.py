@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.agent.cli_harness import CliHarness, home_and_npm_candidates
+from app.agent.harness import RunOptions
 from app.agent.qoder_cli import find_qoder_launch, parse_qoder_line
 
 HARNESS_ID = "qoder-cn"
@@ -39,7 +40,7 @@ class QoderCnCliHarness(CliHarness):
         """查找官方 qodercn 入口，跳过 Qoder CN IDE。"""
         return find_qoder_launch(CLI_NAMES, _cli_candidates(), _is_qoder_cn_ide)
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；允许改文件，不跳过权限检查。"""
         return [
             "-p",

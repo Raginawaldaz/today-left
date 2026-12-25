@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.agent.cli_harness import CliHarness, decode_json_object, find_launch, home_and_npm_candidates
+from app.agent.harness import RunOptions
 
 HARNESS_ID = "zcode"
 DISPLAY_NAME = "ZCode"
@@ -32,7 +33,7 @@ class ZcodeCliHarness(CliHarness):
         """查找官方 zcode 入口。"""
         return find_launch(CLI_NAMES, _cli_candidates())
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；显式使用 edit，避免默认 yolo。"""
         return [
             "--prompt",

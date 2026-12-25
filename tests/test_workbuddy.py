@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from app.agent.harness import HarnessError
+from app.agent.harness import HarnessError, RunOptions
 from app.agent.workbuddy import (
     DesktopCli,
     WorkBuddyHarness,
@@ -37,6 +37,21 @@ def test_build_cli_command_uses_headless_flags(tmp_path) -> None:
     assert "-y" not in command
     assert "--dangerously-skip-permissions" not in command
     assert "cmd.exe" not in joined
+
+
+def test_workbuddy_command_adds_model_effort_and_plan() -> None:
+    command = WorkBuddyHarness().build_args(
+        "做完这件事",
+        RunOptions(model="glm-5.1", effort="high", mode="plan"),
+    )
+    assert "--model" in command
+    assert "glm-5.1" in command
+    assert "--effort" in command
+    assert "high" in command
+    assert "plan" in command
+    assert "acceptEdits" not in command
+    assert "--dangerously-skip-permissions" not in command
+    assert "bypassPermissions" not in command
 
 
 def test_display_name_is_workbuddy() -> None:

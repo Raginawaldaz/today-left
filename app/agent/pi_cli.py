@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.agent.cli_harness import CliHarness, decode_json_object, find_launch, home_and_npm_candidates
-from app.agent.harness import HarnessError, ProgressCallback
+from app.agent.harness import MODE_PLAN, HarnessError, ProgressCallback, RunOptions, chosen_options
 
 HARNESS_ID = "pi"
 DISPLAY_NAME = "Pi"
@@ -37,9 +37,18 @@ class PiCliHarness(CliHarness):
         """查找官方 pi 入口。"""
         return find_launch(CLI_NAMES, _cli_candidates())
 
-    def build_args(self, prompt: str) -> list[str]:
-        """组装 JSON 无头调用参数。"""
-        return ["--mode", JSON_MODE, prompt]
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
+        """组装 JSON 无头调用参数；Plan 只读探索时追加 --plan。"""
+        chosen = chosen_options(options)
+        args = ["--mode", JSON_MODE]
+        if chosen.model:
+            args.extend(["--model", chosen.model])
+        if chosen.effort:
+            args.extend(["--thinking", chosen.effort])
+        if chosen.mode == MODE_PLAN:
+            args.append("--plan")
+        args.append(prompt)
+        return args
 
     def parse_line(self, line: str) -> tuple[str, str, str]:
         """解析 pi JSON 事件流。"""
@@ -54,11 +63,12 @@ class PiCliHarness(CliHarness):
         cwd: str,
         on_progress: ProgressCallback,
         timeout_s: float,
+        options: RunOptions | None = None,
     ) -> str:
         """JSON 模式失败时进程仍可能退出 0，因此额外检查失败事件。"""
         self._json_failure = ""
         try:
-            result = super().run(prompt, cwd, on_progress, timeout_s)
+            result = super().run(prompt, cwd, on_progress, timeout_s, options)
         except HarnessError:
             if self._json_failure:
                 raise HarnessError(self._json_failure) from None

@@ -7,6 +7,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 ProgressCallback = Callable[[str, str], None]
+MODE_AGENT = "agent"
+MODE_PLAN = "plan"
+MODE_ASK = "ask"
 
 
 @dataclass(frozen=True)
@@ -18,6 +21,22 @@ class HarnessInfo:
     available: bool
     note: str
     install_hint: str
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    """一次派发可选的模型、思考强度和执行模式；空串表示跟随 CLI 默认。"""
+
+    model: str = ""
+    effort: str = ""
+    mode: str = ""
+
+
+def chosen_options(options: RunOptions | None) -> RunOptions:
+    """缺省时返回空选项，表示全部跟随默认。"""
+    if options is None:
+        return RunOptions()
+    return options
 
 
 class HarnessError(Exception):
@@ -49,6 +68,7 @@ class AgentHarness(ABC):
         cwd: str,
         on_progress: ProgressCallback,
         timeout_s: float,
+        options: RunOptions | None = None,
     ) -> str:
         """在指定目录执行一次任务，返回最终文本。"""
 

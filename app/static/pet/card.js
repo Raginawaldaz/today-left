@@ -17,6 +17,12 @@ let pendingDispatch = null;
 let selectedHarnessId = "";
 let harnessSignature = "";
 let lastAgentPayload = null;
+let optionsHarnessId = "";
+let optionsLoading = false;
+let optionsLoaded = false;
+let selectedModel = "";
+let selectedEffort = "";
+let selectedMode = "agent";
 const collapsedJobs = new Set();
 const expandedResults = new Set();
 const lastJobStatusByKey = {};
@@ -119,6 +125,95 @@ function currentHarnessId() {
   return selectedHarnessId;
 }
 
+function currentRunOptions() {
+  return {
+    model: $("model-pick").hidden ? "" : ($("model-select").value || ""),
+    effort: $("effort-pick").hidden ? "" : ($("effort-select").value || ""),
+    mode: $("mode-pick").hidden ? "agent" : ($("mode-select").value || "agent"),
+  };
+}
+
+function fillChoiceSelect(select, items, selected, followDefault) {
+  select.replaceChildren();
+  if (followDefault) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "跟随默认";
+    select.append(option);
+  }
+  for (const item of items || []) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name || item.id;
+    select.append(option);
+  }
+  const values = Array.from(select.options).map((item) => item.value);
+  select.value = values.includes(selected) ? selected : (followDefault ? "" : (values[0] || ""));
+}
+
+function applyRunChoices(payload) {
+  const models = (payload && payload.models) || [];
+  const efforts = (payload && payload.efforts) || [];
+  const modes = (payload && payload.modes) || [];
+  const selected = (payload && payload.selected) || {};
+  selectedModel = selected.model || "";
+  selectedEffort = selected.effort || "";
+  selectedMode = selected.mode || "agent";
+  const supportsModels = Boolean(models.length || efforts.length || modes.length);
+  $("model-pick").hidden = !supportsModels;
+  $("effort-pick").hidden = !efforts.length;
+  $("mode-pick").hidden = !modes.length;
+  $("run-picks").hidden = !supportsModels && !efforts.length;
+  if (supportsModels) fillChoiceSelect($("model-select"), models, selectedModel, true);
+  if (efforts.length) fillChoiceSelect($("effort-select"), efforts, selectedEffort, true);
+  if (modes.length) fillChoiceSelect($("mode-select"), modes, selectedMode, false);
+  if (supportsModels) selectedModel = $("model-select").value || "";
+  if (efforts.length) selectedEffort = $("effort-select").value || "";
+  if (modes.length) selectedMode = $("mode-select").value || "agent";
+}
+
+function hideRunChoices() {
+  $("model-pick").hidden = true;
+  $("effort-pick").hidden = true;
+  $("mode-pick").hidden = true;
+  $("run-picks").hidden = true;
+}
+
+async function refreshRunChoices(force) {
+  const harnessId = currentHarnessId();
+  if (!harnessId) {
+    optionsHarnessId = "";
+    optionsLoaded = false;
+    hideRunChoices();
+    return;
+  }
+  if (optionsLoading && optionsHarnessId === harnessId) return;
+  if (!force && optionsLoaded && optionsHarnessId === harnessId) return;
+  const client = api();
+  if (!client || typeof client.agent_options !== "function") {
+    hideRunChoices();
+    return;
+  }
+  optionsLoading = true;
+  optionsHarnessId = harnessId;
+  optionsLoaded = false;
+  try {
+    applyRunChoices(await client.agent_options(harnessId));
+    optionsLoaded = true;
+  } finally {
+    optionsLoading = false;
+  }
+}
+
+async function saveRunChoices() {
+  selectedModel = $("model-pick").hidden ? "" : ($("model-select").value || "");
+  selectedEffort = $("effort-pick").hidden ? "" : ($("effort-select").value || "");
+  selectedMode = $("mode-pick").hidden ? "agent" : ($("mode-select").value || "agent");
+  const client = api();
+  if (!client || typeof client.select_run_options !== "function") return;
+  await client.select_run_options(currentHarnessId(), selectedModel, selectedEffort, selectedMode);
+}
+
 function harnessListSignature(harnesses) {
   return harnesses.map((item) => `${item.id}:${item.name}`).join("|");
 }
@@ -157,6 +252,7 @@ function renderHarnessSelect(payload) {
   if (selectedHarnessId) select.value = selectedHarnessId;
   if (select.value) selectedHarnessId = select.value;
   $("send-agent").disabled = !available.length;
+  refreshRunChoices(false);
 }
 
 function jobVisible(job) {
@@ -325,7 +421,11 @@ async function refreshAgent() {
 }
 
 function confirmHintText(cwd) {
-  return `将以当前用户权限启动 ${harnessName()}，在以下目录执行，并可能改文件、跑命令：\n${cwd}`;
+  const mode = currentRunOptions().mode;
+  const action = mode === "plan" || mode === "ask"
+    ? "这次不会改文件。"
+    : "并可能改文件、跑命令。";
+  return `将以当前用户权限启动 ${harnessName()}，在以下目录执行，${action}\n${cwd}`;
 }
 
 function showConfirm(text, prompt, payload) {
@@ -380,7 +480,7 @@ async function beginTaskDispatch(task) {
   showConfirm(
     confirmHintText(cwd),
     prepared.prompt || `任务：${task.title}`,
-    { kind: "task", taskId: task.id, cwd, harnessId: currentHarnessId() },
+    { kind: "task", taskId: task.id, cwd, harnessId: currentHarnessId(), options: currentRunOptions() },
   );
 }
 
@@ -394,7 +494,7 @@ async function beginPromptDispatch(text) {
   showConfirm(
     confirmHintText(cwd),
     text,
-    { kind: "prompt", cwd, harnessId: currentHarnessId() },
+    { kind: "prompt", cwd, harnessId: currentHarnessId(), options: currentRunOptions() },
   );
 }
 
@@ -408,9 +508,20 @@ async function confirmDispatch() {
   if (!client) return;
   let result;
   if (pending.kind === "task") {
-    result = await client.dispatch_task(pending.taskId, pending.harnessId, pending.cwd, prompt);
+    result = await client.dispatch_task(
+      pending.taskId,
+      pending.harnessId,
+      pending.cwd,
+      prompt,
+      pending.options || currentRunOptions(),
+    );
   } else {
-    result = await client.dispatch_prompt(prompt, pending.cwd, pending.harnessId);
+    result = await client.dispatch_prompt(
+      prompt,
+      pending.cwd,
+      pending.harnessId,
+      pending.options || currentRunOptions(),
+    );
   }
   if (!result || !result.ok) {
     showBottomMessage((result && result.detail) || "派发失败");
@@ -510,7 +621,11 @@ function bindUi() {
       await client.select_agent(selectedHarnessId);
     }
     await refreshAgent();
+    await refreshRunChoices(true);
   });
+  $("mode-select").addEventListener("change", saveRunChoices);
+  $("model-select").addEventListener("change", saveRunChoices);
+  $("effort-select").addEventListener("change", saveRunChoices);
   resizeComposer();
 }
 

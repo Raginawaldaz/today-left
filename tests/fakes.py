@@ -10,6 +10,7 @@ from app.agent.harness import (
     HarnessInfo,
     HarnessStartError,
     ProgressCallback,
+    RunOptions,
 )
 
 
@@ -35,6 +36,7 @@ class FakeHarness(AgentHarness):
         self.start_failures = start_failures
         self.block = block
         self.runs: list[tuple[str, str]] = []
+        self.run_options: list[RunOptions | None] = []
         self.cancel_calls = 0
         self.started = threading.Event()
         self.release = threading.Event()
@@ -54,8 +56,10 @@ class FakeHarness(AgentHarness):
         cwd: str,
         on_progress: ProgressCallback,
         timeout_s: float,
+        options: RunOptions | None = None,
     ) -> str:
         self.runs.append((prompt, cwd))
+        self.run_options.append(options)
         if self.start_failures > 0:
             self.start_failures -= 1
             raise HarnessStartError("无法启动")

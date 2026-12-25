@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from app.agent.cli_harness import OUTPUT_FORMAT, CliHarness, find_launch, find_node
+from app.agent.harness import MODE_ASK, MODE_PLAN, RunOptions, chosen_options
 
 HARNESS_ID = "cursor"
 DISPLAY_NAME = "Cursor Agent"
@@ -40,15 +41,21 @@ class CursorAgentHarness(CliHarness):
             return bundled
         return find_launch(CLI_NAMES, _cli_candidates())
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；信任当前工作目录，不加 --force。"""
-        return [
+        chosen = chosen_options(options)
+        args = [
             "-p",
             "--output-format",
             OUTPUT_FORMAT,
             "--trust",
-            prompt,
         ]
+        if chosen.model:
+            args.extend(["--model", chosen.model])
+        if chosen.mode in {MODE_PLAN, MODE_ASK}:
+            args.extend(["--mode", chosen.mode])
+        args.append(prompt)
+        return args
 
 
 def _bundled_launch() -> list[str] | None:

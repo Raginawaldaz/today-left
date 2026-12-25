@@ -20,6 +20,7 @@ from app.agent.harness import (
     HarnessInfo,
     HarnessStartError,
     ProgressCallback,
+    RunOptions,
 )
 from app.core.logging_setup import get_logger
 
@@ -97,7 +98,7 @@ class CliHarness(AgentHarness):
         """返回可直接启动的 argv 前缀；解析失败时返回 None。"""
 
     @abstractmethod
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数，不含可执行文件。"""
 
     def build_environment(self) -> dict[str, str] | None:
@@ -114,12 +115,13 @@ class CliHarness(AgentHarness):
         cwd: str,
         on_progress: ProgressCallback,
         timeout_s: float,
+        options: RunOptions | None = None,
     ) -> str:
         """启动官方 CLI 无头模式，读取 stdout。"""
         launch = self.resolve_launch()
         if launch is None:
             raise HarnessStartError(self.missing_hint)
-        command = [*launch, *self.build_args(prompt)]
+        command = [*launch, *self.build_args(prompt, options)]
         proc = start_process(command, cwd, self.start_failed, env=self.build_environment())
         self._store_proc(proc)
         try:

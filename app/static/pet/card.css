@@ -277,6 +277,15 @@ body {
   background: #fff;
 }
 
+.composer-bar .agent-pick[hidden],
+#run-picks[hidden] {
+  display: none;
+}
+
+.composer-actions {
+  justify-content: flex-end;
+}
+
 .composer-bar button, .confirm-actions button {
   border: 0;
   background: var(--accent);

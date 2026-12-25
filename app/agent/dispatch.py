@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from app.core import db
+from app.agent.harness import MODE_AGENT, RunOptions
 from app.agent.job import cancel_job, clear_task_jobs, job_snapshot, start_job, task_jobs_snapshot
+from app.agent.options import capability, list_run_choices, sanitize_run_options
 from app.agent.registry import default_harness_id, get_harness, list_harnesses
 from app.pet.service import PetAccessError, _call_store
-from app.pet.window import pet_agent_id, set_pet_agent_id
+from app.pet.window import pet_agent_id, pet_agent_run, set_pet_agent_id, set_pet_agent_run
 from app.core.session import is_logged_in
 
 PROMPT_LIMIT = 4000
@@ -43,6 +45,7 @@ def agent_status() -> dict[str, Any]:
         "harnesses": harnesses,
         "default_harness_id": default_harness_id(),
         "selected_harness_id": selected_harness_id(harnesses),
+        "selected_run": selected_run_options(selected_harness_id(harnesses)),
         "job": job_snapshot() if logged_in else _empty_job(),
         "task_jobs": task_jobs_snapshot() if logged_in else {},
     }
@@ -76,6 +79,7 @@ def dispatch_task(
     harness_id: str = "",
     cwd: str = "",
     prompt: str = "",
+    options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """把已有任务交给指定 harness；可带上确认框改过的提示词。"""
 
@@ -95,14 +99,25 @@ def dispatch_task(
         if error:
             return error
         chosen = resolve_harness_id(harness_id)
-        started = start_job(chosen, run_prompt, workdir, int(task["id"]))
+        started = start_job(
+            chosen,
+            run_prompt,
+            workdir,
+            int(task["id"]),
+            resolve_run_options(chosen, options),
+        )
         started["cwd"] = workdir
         return started
 
     return _safe_store(load)
 
 
-def dispatch_prompt(text: str, cwd: str, harness_id: str = "") -> dict[str, Any]:
+def dispatch_prompt(
+    text: str,
+    cwd: str,
+    harness_id: str = "",
+    options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """把临时指令交给指定 harness。"""
     clean = str(text or "").strip()
     if not clean:
@@ -118,7 +133,7 @@ def dispatch_prompt(text: str, cwd: str, harness_id: str = "") -> dict[str, Any]
             return {"ok": False, "detail": INVALID_WORKDIR}
         prompt = wrap_user_prompt(clean)
         chosen = resolve_harness_id(harness_id)
-        started = start_job(chosen, prompt, workdir)
+        started = start_job(chosen, prompt, workdir, options=resolve_run_options(chosen, options))
         started["cwd"] = workdir
         return started
 
@@ -131,7 +146,76 @@ def select_harness(harness_id: str) -> dict[str, Any]:
     if get_harness(wanted) is None:
         return {"ok": False, "detail": "没有这个 Agent"}
     saved = set_pet_agent_id(wanted)
-    return {"ok": True, "selected_harness_id": saved}
+    return {
+        "ok": True,
+        "selected_harness_id": saved,
+        "selected_run": selected_run_options(saved),
+    }
+
+
+def agent_run_choices(harness_id: str) -> dict[str, Any]:
+    """返回该 Agent 的模型、强度、模式选项和上次选择。"""
+    wanted = str(harness_id or "").strip() or selected_harness_id()
+    if get_harness(wanted) is None:
+        return {"ok": False, "detail": "没有这个 Agent"}
+    payload = list_run_choices(wanted)
+    payload["selected"] = selected_run_options(wanted)
+    return payload
+
+
+def select_run_options(
+    harness_id: str,
+    model: str = "",
+    effort: str = "",
+    mode: str = "",
+) -> dict[str, Any]:
+    """记住该 Agent 的模型、强度和模式。"""
+    wanted = str(harness_id or "").strip()
+    if get_harness(wanted) is None:
+        return {"ok": False, "detail": "没有这个 Agent"}
+    chosen = sanitize_run_options(wanted, model, effort, mode)
+    saved = set_pet_agent_run(wanted, chosen.model, chosen.effort, chosen.mode)
+    return {"ok": True, "selected_run": saved}
+
+
+def selected_run_options(harness_id: str) -> dict[str, str]:
+    """读取该 Agent 上次保存的运行选项；这里不拉模型列表，避免拖慢卡片轮询。"""
+    saved = pet_agent_run(harness_id)
+    spec = capability(harness_id)
+    if spec is None:
+        return {"model": "", "effort": "", "mode": MODE_AGENT}
+    effort = saved.get("effort", "")
+    if effort not in spec["efforts"]:
+        effort = ""
+    mode = saved.get("mode", "") or MODE_AGENT
+    if mode not in spec["modes"]:
+        mode = MODE_AGENT
+    return {
+        "model": saved.get("model", ""),
+        "effort": effort,
+        "mode": mode,
+    }
+
+
+def resolve_run_options(harness_id: str, raw: object) -> RunOptions:
+    """派发时优先用请求里的选项，否则用已保存选项。"""
+    payload = raw if isinstance(raw, dict) else None
+    if payload is None:
+        saved = selected_run_options(harness_id)
+        return sanitize_run_options(
+            harness_id,
+            saved["model"],
+            saved["effort"],
+            saved["mode"],
+        )
+    chosen = sanitize_run_options(
+        harness_id,
+        str(payload.get("model") or ""),
+        str(payload.get("effort") or ""),
+        str(payload.get("mode") or ""),
+    )
+    set_pet_agent_run(harness_id, chosen.model, chosen.effort, chosen.mode)
+    return chosen
 
 
 def selected_harness_id(harnesses: list[dict[str, Any]] | None = None) -> str:

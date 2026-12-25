@@ -6,12 +6,14 @@ from collections.abc import Callable
 from typing import Any
 
 from app.agent.dispatch import (
+    agent_run_choices,
     agent_status,
     cancel_agent,
     dispatch_prompt,
     dispatch_task,
     prepare_task,
     select_harness,
+    select_run_options as save_run_options,
 )
 from app.pet.profile import card_profile
 from app.pet.service import PetAccessError, pet_public_snapshot, quick_add, set_done
@@ -83,6 +85,25 @@ class PetCardApi:
         """记住今日卡片选中的 Agent。"""
         return select_harness(str(harness_id or ""))
 
+    def agent_options(self, harness_id: str = "") -> dict[str, Any]:
+        """返回该 Agent 可选的模型、思考强度和执行模式。"""
+        return agent_run_choices(str(harness_id or ""))
+
+    def select_run_options(
+        self,
+        harness_id: str,
+        model: str = "",
+        effort: str = "",
+        mode: str = "",
+    ) -> dict[str, Any]:
+        """记住该 Agent 的模型、强度和模式。"""
+        return save_run_options(
+            str(harness_id or ""),
+            str(model or ""),
+            str(effort or ""),
+            str(mode or ""),
+        )
+
     def prepare_task(self, task_id: int) -> dict[str, Any]:
         """解析任务默认工作目录与确认提示词。"""
         try:
@@ -96,6 +117,7 @@ class PetCardApi:
         harness_id: str = "",
         cwd: str = "",
         prompt: str = "",
+        options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """把已有任务交给 Agent，可带上确认框改过的提示词。"""
         try:
@@ -104,6 +126,7 @@ class PetCardApi:
                 str(harness_id or ""),
                 str(cwd or ""),
                 str(prompt or ""),
+                options if isinstance(options, dict) else None,
             )
         except (TypeError, ValueError):
             return {"ok": False, "detail": "任务无效"}
@@ -113,9 +136,15 @@ class PetCardApi:
         text: str,
         cwd: str,
         harness_id: str = "",
+        options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """把临时指令交给 Agent。"""
-        return dispatch_prompt(str(text or ""), str(cwd or ""), str(harness_id or ""))
+        return dispatch_prompt(
+            str(text or ""),
+            str(cwd or ""),
+            str(harness_id or ""),
+            options if isinstance(options, dict) else None,
+        )
 
     def choose_workdir(self) -> dict[str, Any]:
         """弹出目录选择，供没有关联仓库时使用。"""

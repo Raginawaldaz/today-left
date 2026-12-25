@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+from app.agent.harness import RunOptions
 from app.agent.job import (
     STATUS_FAILED,
     STATUS_RUNNING,
@@ -48,6 +49,17 @@ def test_job_runs_fake_harness(tmp_path) -> None:
     assert snap["status"] == STATUS_SUCCEEDED
     assert snap["result"] == "汇报完成"
     assert fake.runs == [("做事", str(tmp_path))]
+    assert fake.run_options == [RunOptions()]
+
+
+def test_job_passes_run_options_to_harness(tmp_path) -> None:
+    fake = FakeHarness(result="汇报完成")
+    set_harnesses_for_tests([fake])
+    options = RunOptions(model="sonnet", effort="high", mode="plan")
+    started = start_job("fake", "做事", str(tmp_path), options=options)
+    assert started["ok"] is True
+    _wait_done()
+    assert fake.run_options == [options]
 
 
 def test_second_job_is_rejected_while_running(tmp_path) -> None:

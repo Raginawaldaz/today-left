@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.agent.cli_harness import CliHarness, decode_json_object, find_launch, home_and_npm_candidates
+from app.agent.harness import RunOptions
 
 HARNESS_ID = "muse"
 DISPLAY_NAME = "Muse Code"
@@ -38,7 +39,7 @@ class MuseCliHarness(CliHarness):
             return [native]
         return find_launch(CLI_NAMES, _cli_candidates())
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；不加 --yolo。"""
         return ["exec", "--json", prompt]
 

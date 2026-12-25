@@ -13,7 +13,7 @@ from app.agent.cursor_agent import CursorAgentHarness, _version_sort_key
 from app.agent.dsh_cli import DshCliHarness, parse_dsh_line
 from app.agent.gemini_cli import GeminiCliHarness, parse_gemini_line
 from app.agent.grok_cli import GrokCliHarness, _is_cursor_wrapper, parse_grok_line
-from app.agent.harness import HarnessError
+from app.agent.harness import HarnessError, RunOptions
 from app.agent.kimi_cli import KimiCliHarness, parse_kimi_line
 from app.agent.minimax_cli import MiniMaxCliHarness, parse_minimax_line
 from app.agent.muse_cli import MuseCliHarness, find_muse_native, parse_muse_line
@@ -62,6 +62,21 @@ def test_claude_command_keeps_prompt_and_skips_bypass() -> None:
     assert "--dangerously-skip-permissions" not in command
 
 
+def test_claude_command_adds_model_effort_and_plan() -> None:
+    command = ClaudeCliHarness().build_args(
+        "整理目录",
+        RunOptions(model="sonnet", effort="high", mode="plan"),
+    )
+    assert "--model" in command
+    assert "sonnet" in command
+    assert "--effort" in command
+    assert "high" in command
+    assert "plan" in command
+    assert "acceptEdits" not in command
+    assert "--dangerously-skip-permissions" not in command
+    assert "bypassPermissions" not in command
+
+
 def test_cursor_command_trusts_workspace_without_force() -> None:
     command = CursorAgentHarness().build_args("整理目录")
     assert "-p" in command
@@ -71,6 +86,21 @@ def test_cursor_command_trusts_workspace_without_force() -> None:
     assert "--force" not in command
     assert "--yolo" not in command
     assert command[-1] == "整理目录"
+    assert "--model" not in command
+    assert "--mode" not in command
+
+
+def test_cursor_command_adds_model_and_ask_mode() -> None:
+    command = CursorAgentHarness().build_args(
+        "整理目录",
+        RunOptions(model="composer-2.5", mode="ask"),
+    )
+    assert "--model" in command
+    assert "composer-2.5" in command
+    assert "--mode" in command
+    assert "ask" in command
+    assert "--force" not in command
+    assert "--yolo" not in command
 
 
 def test_agy_command_uses_accept_edits() -> None:
@@ -80,6 +110,20 @@ def test_agy_command_uses_accept_edits() -> None:
     assert "stream-json" in command
     assert "--mode" in command
     assert "accept-edits" in command
+    assert "--dangerously-skip-permissions" not in command
+
+
+def test_agy_command_adds_model_effort_and_plan() -> None:
+    command = AgyCliHarness().build_args(
+        "整理目录",
+        RunOptions(model="gemini-helium-high", effort="low", mode="plan"),
+    )
+    assert "plan" in command
+    assert "accept-edits" not in command
+    assert "--model" in command
+    assert "gemini-helium-high" in command
+    assert "--effort" in command
+    assert "low" in command
     assert "--dangerously-skip-permissions" not in command
 
 
@@ -140,6 +184,20 @@ def test_new_harness_commands_keep_prompt_without_skip_flags() -> None:
 def test_pi_command_uses_json_mode() -> None:
     command = PiCliHarness().build_args("检查仓库")
     assert command == ["--mode", "json", "检查仓库"]
+
+
+def test_pi_command_adds_model_thinking_and_plan() -> None:
+    command = PiCliHarness().build_args(
+        "检查仓库",
+        RunOptions(model="openai/gpt-4o", effort="high", mode="plan"),
+    )
+    assert command[:2] == ["--mode", "json"]
+    assert "--model" in command
+    assert "openai/gpt-4o" in command
+    assert "--thinking" in command
+    assert "high" in command
+    assert "--plan" in command
+    assert command[-1] == "检查仓库"
 
 
 def test_dsh_command_uses_headless_workspace_write() -> None:
@@ -203,6 +261,20 @@ def test_zcode_command_uses_edit_mode() -> None:
 
 def test_copilot_and_gemini_commands_use_print_json() -> None:
     assert CopilotCliHarness().build_args("解释") == ["-p", "解释", "--output-format", "json"]
+
+
+def test_copilot_command_adds_model_effort_and_plan() -> None:
+    command = CopilotCliHarness().build_args(
+        "解释",
+        RunOptions(model="auto", effort="medium", mode="plan"),
+    )
+    assert "--model" in command
+    assert "auto" in command
+    assert "--reasoning-effort" in command
+    assert "medium" in command
+    assert "--plan" in command
+    assert "--yolo" not in command
+    assert "--allow-all" not in command
     assert GeminiCliHarness().build_args("解释") == [
         "-p",
         "解释",

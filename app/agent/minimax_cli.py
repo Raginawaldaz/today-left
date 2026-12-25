@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from app.agent.cli_harness import CliHarness, decode_json_object, find_launch, home_and_npm_candidates
+from app.agent.harness import RunOptions
 
 HARNESS_ID = "minimax"
 DISPLAY_NAME = "MiniMax Code"
@@ -36,7 +37,7 @@ class MiniMaxCliHarness(CliHarness):
         """查找官方 mcode 入口。"""
         return find_launch(CLI_NAMES, _cli_candidates())
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；使用默认 smart 权限，不加 full。"""
         return [
             "exec",

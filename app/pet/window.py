@@ -261,6 +261,7 @@ def _default_pet_state() -> dict[str, Any]:
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
         "agent_id": "",
+        "agent_run": {},
     }
 
 
@@ -286,6 +287,7 @@ def load_pet_state() -> dict[str, Any]:
         "size": normalize_pet_size(payload.get("size")),
         "peek_side": normalize_peek_side(payload.get("peek_side")),
         "agent_id": normalize_agent_id(payload.get("agent_id")),
+        "agent_run": normalize_agent_run(payload.get("agent_run")),
     }
 
 
@@ -299,6 +301,7 @@ def save_pet_state(
     size: int | None = None,
     peek_side: object = PEEK_KEEP,
     agent_id: object = PEEK_KEEP,
+    agent_run: object = PEEK_KEEP,
 ) -> None:
     """把桌宠位置、显隐、启用、自主散步开关、大小、贴边探头和 Agent 选择写入 data/pet.json。"""
     current = load_pet_state()
@@ -316,6 +319,9 @@ def save_pet_state(
         ),
         "agent_id": (
             current["agent_id"] if agent_id is PEEK_KEEP else normalize_agent_id(agent_id)
+        ),
+        "agent_run": (
+            current["agent_run"] if agent_run is PEEK_KEEP else normalize_agent_run(agent_run)
         ),
     }
     path = pet_state_path()
@@ -357,6 +363,38 @@ def normalize_agent_id(value: object) -> str:
     return text
 
 
+MAX_RUN_VALUE_CHARS = 80
+
+
+def normalize_run_value(value: object) -> str:
+    """把保存的模型、强度或模式收成短字符串；非法值返回空串。"""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > MAX_RUN_VALUE_CHARS:
+        return ""
+    if not all(ch.isalnum() or ch in {".", "_", "/", ":", "+", "-"} for ch in text):
+        return ""
+    return text
+
+
+def normalize_agent_run(value: object) -> dict[str, dict[str, str]]:
+    """按 Agent 整理上次选的模型、强度和模式。"""
+    if not isinstance(value, dict):
+        return {}
+    items: dict[str, dict[str, str]] = {}
+    for raw_id, raw_run in value.items():
+        harness_id = normalize_agent_id(raw_id)
+        if not harness_id or not isinstance(raw_run, dict):
+            continue
+        items[harness_id] = {
+            "model": normalize_run_value(raw_run.get("model")),
+            "effort": normalize_run_value(raw_run.get("effort")),
+            "mode": normalize_run_value(raw_run.get("mode")),
+        }
+    return items
+
+
 def pet_agent_id() -> str:
     """上次在今日卡片选中的 Agent id。"""
     return str(load_pet_state()["agent_id"])
@@ -376,6 +414,53 @@ def set_pet_agent_id(agent_id: str) -> str:
         agent_id=agent_id,
     )
     return pet_agent_id()
+
+
+def pet_agent_run(harness_id: str) -> dict[str, str]:
+    """上次为该 Agent 选中的模型、强度和模式。"""
+    wanted = normalize_agent_id(harness_id)
+    stored = load_pet_state()["agent_run"]
+    if not wanted or not isinstance(stored, dict):
+        return {"model": "", "effort": "", "mode": ""}
+    current = stored.get(wanted)
+    if not isinstance(current, dict):
+        return {"model": "", "effort": "", "mode": ""}
+    return {
+        "model": str(current.get("model") or ""),
+        "effort": str(current.get("effort") or ""),
+        "mode": str(current.get("mode") or ""),
+    }
+
+
+def set_pet_agent_run(
+    harness_id: str,
+    model: str = "",
+    effort: str = "",
+    mode: str = "",
+) -> dict[str, str]:
+    """保存该 Agent 的模型、强度和模式，并保留已有位置、显隐和开关。"""
+    wanted = normalize_agent_id(harness_id)
+    if not wanted:
+        return {"model": "", "effort": "", "mode": ""}
+    state = load_pet_state()
+    runs = dict(state["agent_run"])
+    runs[wanted] = {
+        "model": normalize_run_value(model),
+        "effort": normalize_run_value(effort),
+        "mode": normalize_run_value(mode),
+    }
+    save_pet_state(
+        hidden=bool(state["hidden"]),
+        x=state["x"],
+        y=state["y"],
+        enabled=bool(state["enabled"]),
+        stroll_enabled=bool(state["stroll_enabled"]),
+        size=int(state["size"]),
+        peek_side=state["peek_side"],
+        agent_id=state["agent_id"],
+        agent_run=runs,
+    )
+    return pet_agent_run(wanted)
 
 
 def pet_size() -> int:

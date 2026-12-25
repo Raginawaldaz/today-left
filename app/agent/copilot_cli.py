@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.agent.cli_harness import CliHarness, decode_json_object, find_launch, home_and_npm_candidates
+from app.agent.harness import MODE_PLAN, RunOptions, chosen_options
 
 HARNESS_ID = "copilot"
 DISPLAY_NAME = "GitHub Copilot"
@@ -31,9 +32,17 @@ class CopilotCliHarness(CliHarness):
         """查找官方 copilot 入口。"""
         return find_launch(CLI_NAMES, _cli_candidates())
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；不加 --yolo 或 --allow-all。"""
-        return ["-p", prompt, "--output-format", OUTPUT_FORMAT]
+        chosen = chosen_options(options)
+        args = ["-p", prompt, "--output-format", OUTPUT_FORMAT]
+        if chosen.model:
+            args.extend(["--model", chosen.model])
+        if chosen.effort:
+            args.extend(["--reasoning-effort", chosen.effort])
+        if chosen.mode == MODE_PLAN:
+            args.append("--plan")
+        return args
 
     def parse_line(self, line: str) -> tuple[str, str, str]:
         """解析 copilot JSONL 事件。"""

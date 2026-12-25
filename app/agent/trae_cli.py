@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from app.agent.cli_harness import CliHarness, decode_json_object, home_and_npm_candidates, resolve_launch
+from app.agent.harness import RunOptions
 
 HARNESS_ID = "trae"
 DISPLAY_NAME = "TRAE CLI"
@@ -38,7 +39,7 @@ class TraeCliHarness(CliHarness):
         """查找官方 traecli 入口，跳过 IDE 与开源 trae-agent。"""
         return _find_trae_launch()
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；工作区可写，不使用 danger-full-access。"""
         return ["exec", "--json", "--sandbox", SANDBOX_MODE, prompt]
 

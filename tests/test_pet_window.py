@@ -21,7 +21,9 @@ from app.pet.window import (
     load_pet_state,
     normalize_peek_side,
     pet_agent_id,
+    pet_agent_run,
     set_pet_agent_id,
+    set_pet_agent_run,
     normalize_pet_size,
     peek_hit_alpha,
     peek_rotation,
@@ -127,6 +129,7 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
         "agent_id": "",
+        "agent_run": {},
     }
     raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
     assert "title" not in raw
@@ -149,6 +152,7 @@ def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
         "agent_id": "",
+        "agent_run": {},
     }
 
 
@@ -166,6 +170,7 @@ def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> 
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
         "agent_id": "",
+        "agent_run": {},
     }
 
 
@@ -204,6 +209,16 @@ def test_pet_agent_id_roundtrip_and_survives_position_save(tmp_path, monkeypatch
     save_pet_state(hidden=True, x=4, y=8)
     assert pet_agent_id() == "claude"
     assert set_pet_agent_id("not a valid id") == ""
+
+
+def test_pet_agent_run_roundtrip_and_survives_position_save(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    saved = set_pet_agent_run("claude", "sonnet", "high", "plan")
+    assert saved == {"model": "sonnet", "effort": "high", "mode": "plan"}
+    save_pet_state(hidden=True, x=4, y=8)
+    assert pet_agent_run("claude") == {"model": "sonnet", "effort": "high", "mode": "plan"}
+    assert pet_agent_id() == ""
+    assert set_pet_agent_run("claude", "bad model", "high", "plan")["model"] == ""
 
 
 def test_pet_state_keeps_stroll_when_saving_position(tmp_path, monkeypatch) -> None:

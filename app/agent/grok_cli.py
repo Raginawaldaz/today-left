@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from app.agent.cli_harness import CliHarness, decode_json_object, find_launch, home_and_npm_candidates
+from app.agent.harness import RunOptions
 
 HARNESS_ID = "grok"
 DISPLAY_NAME = "Grok Build"
@@ -39,7 +40,7 @@ class GrokCliHarness(CliHarness):
             return None
         return launch
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数；允许改文件，不跳过权限检查。"""
         return [
             "-p",

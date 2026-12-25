@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Any
 
-from app.agent.harness import HarnessError, HarnessStartError
+from app.agent.harness import HarnessError, HarnessStartError, RunOptions
 from app.agent.registry import get_harness
 from app.core.logging_setup import get_logger
 
@@ -42,6 +42,7 @@ class AgentJobRunner:
         self._detail = ""
         self._cwd = ""
         self._task_id: int | None = None
+        self._options = RunOptions()
         self._task_jobs: dict[int, dict[str, Any]] = {}
         self._history_cleared = False
 
@@ -66,6 +67,7 @@ class AgentJobRunner:
         prompt: str,
         cwd: str,
         task_id: int | None = None,
+        options: RunOptions | None = None,
     ) -> dict[str, Any]:
         """启动一次任务；已有任务在跑时拒绝。"""
         harness = get_harness(harness_id)
@@ -88,9 +90,10 @@ class AgentJobRunner:
             self._detail = ""
             self._cwd = cwd
             self._task_id = task_id
+            self._options = options if options is not None else RunOptions()
         worker = threading.Thread(
             target=self._run_job,
-            args=(harness, prompt, cwd),
+            args=(harness, prompt, cwd, self._options),
             name="agent-job",
             daemon=True,
         )
@@ -112,9 +115,9 @@ class AgentJobRunner:
             harness.cancel()
         return {"ok": True, "status": STATUS_RUNNING}
 
-    def _run_job(self, harness: Any, prompt: str, cwd: str) -> None:
+    def _run_job(self, harness: Any, prompt: str, cwd: str, options: RunOptions) -> None:
         try:
-            result = self._run_with_start_retry(harness, prompt, cwd)
+            result = self._run_with_start_retry(harness, prompt, cwd, options)
         except HarnessError as exc:
             self._finish_error(exc.detail)
             return
@@ -124,20 +127,26 @@ class AgentJobRunner:
             return
         self._finish_success(result)
 
-    def _run_with_start_retry(self, harness: Any, prompt: str, cwd: str) -> str:
+    def _run_with_start_retry(
+        self,
+        harness: Any,
+        prompt: str,
+        cwd: str,
+        options: RunOptions,
+    ) -> str:
         attempts = 0
         while True:
             if self._is_cancel_requested():
                 raise HarnessError(CANCELLED_DETAIL)
             try:
-                return self._run_once(harness, prompt, cwd)
+                return self._run_once(harness, prompt, cwd, options)
             except HarnessStartError:
                 if attempts >= START_RETRY_LIMIT:
                     raise
                 attempts += 1
                 time.sleep(START_RETRY_DELAY_S)
 
-    def _run_once(self, harness: Any, prompt: str, cwd: str) -> str:
+    def _run_once(self, harness: Any, prompt: str, cwd: str, options: RunOptions) -> str:
         timed_out = threading.Event()
 
         def on_timeout() -> None:
@@ -148,7 +157,7 @@ class AgentJobRunner:
         timer.daemon = True
         timer.start()
         try:
-            result = harness.run(prompt, cwd, self._on_progress, JOB_TIMEOUT_S + 5)
+            result = harness.run(prompt, cwd, self._on_progress, JOB_TIMEOUT_S + 5, options)
         except HarnessError:
             if timed_out.is_set():
                 raise HarnessError(TIMEOUT_DETAIL) from None
@@ -245,9 +254,10 @@ def start_job(
     prompt: str,
     cwd: str,
     task_id: int | None = None,
+    options: RunOptions | None = None,
 ) -> dict[str, Any]:
     """启动一次 Agent 任务。"""
-    return _RUNNER.start(harness_id, prompt, cwd, task_id)
+    return _RUNNER.start(harness_id, prompt, cwd, task_id, options)
 
 
 def cancel_job() -> dict[str, Any]:

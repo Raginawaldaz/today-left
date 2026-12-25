@@ -16,13 +16,20 @@ from app.agent.cli_harness import (
     parse_stream_line,
     resolve_launch,
 )
-from app.agent.harness import HarnessError, ProgressCallback
+from app.agent.harness import (
+    MODE_PLAN,
+    HarnessError,
+    ProgressCallback,
+    RunOptions,
+    chosen_options,
+)
 
 HARNESS_ID = "workbuddy"
 DISPLAY_NAME = "WorkBuddy"
 CLI_NAMES = ("codebuddy", "cbc")
 WINDOWS_PLATFORM = "win32"
 PERMISSION_MODE = "acceptEdits"
+PLAN_MODE = "plan"
 INSTALL_HINT = (
     "请安装官方独立 CLI：npm install -g @tencent-ai/codebuddy-code，"
     "或安装 WorkBuddy 桌面端后直接使用其内置 CLI。"
@@ -102,16 +109,23 @@ class WorkBuddyHarness(CliHarness):
         self._launch_source = "desktop"
         return [str(desktop.runtime), str(desktop.script)]
 
-    def build_args(self, prompt: str) -> list[str]:
+    def build_args(self, prompt: str, options: RunOptions | None = None) -> list[str]:
         """组装无头调用参数。"""
-        return [
+        chosen = chosen_options(options)
+        mode = PLAN_MODE if chosen.mode == MODE_PLAN else PERMISSION_MODE
+        args = [
             "-p",
             prompt,
             "--output-format",
             OUTPUT_FORMAT,
             "--permission-mode",
-            PERMISSION_MODE,
+            mode,
         ]
+        if chosen.model:
+            args.extend(["--model", chosen.model])
+        if chosen.effort:
+            args.extend(["--effort", chosen.effort])
+        return args
 
     def build_environment(self) -> dict[str, str] | None:
         """桌面端内置 CLI 需要 Electron-as-node 与未打包的 lite-wb 内核。"""
@@ -135,9 +149,10 @@ class WorkBuddyHarness(CliHarness):
         cwd: str,
         on_progress: ProgressCallback,
         timeout_s: float,
+        options: RunOptions | None = None,
     ) -> str:
         """部分 CodeBuddy 版本登录失效时仍以 0 退出，这里转成明确的登录提示。"""
-        final = super().run(prompt, cwd, on_progress, timeout_s)
+        final = super().run(prompt, cwd, on_progress, timeout_s, options)
         lowered = final.lower()
         if any(
             marker in lowered
