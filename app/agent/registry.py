@@ -15,6 +15,9 @@ from app.agent.kimi_cli import KimiCliHarness
 from app.agent.minimax_cli import MiniMaxCliHarness
 from app.agent.muse_cli import MuseCliHarness
 from app.agent.pi_cli import PiCliHarness
+from app.agent.qoder_cli import QoderCliHarness
+from app.agent.qoder_cn_cli import QoderCnCliHarness
+from app.agent.trae_cli import TraeCliHarness
 from app.agent.workbuddy import WorkBuddyHarness
 from app.agent.zcode_cli import ZcodeCliHarness
 
@@ -40,6 +43,9 @@ def _builtin_harnesses() -> list[AgentHarness]:
             ZcodeCliHarness(),
             CopilotCliHarness(),
             GeminiCliHarness(),
+            QoderCliHarness(),
+            QoderCnCliHarness(),
+            TraeCliHarness(),
         ]
     return _DEFAULT_HARNESSES
 

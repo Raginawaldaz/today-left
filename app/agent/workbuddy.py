@@ -1,4 +1,4 @@
-"""WorkBuddy 官方独立 CLI 适配器：只启动未修改的 codebuddy 无头模式。"""
+"""CodeBuddy 官方独立 CLI 适配器：只启动未修改的 codebuddy 无头模式。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from app.agent.cli_harness import (
 )
 
 HARNESS_ID = "workbuddy"
-DISPLAY_NAME = "WorkBuddy"
+DISPLAY_NAME = "CodeBuddy"
 CLI_NAMES = ("codebuddy", "cbc")
 WINDOWS_PLATFORM = "win32"
 PERMISSION_MODE = "acceptEdits"
@@ -23,8 +23,8 @@ INSTALL_HINT = (
     "请安装官方独立 CLI：npm install -g @tencent-ai/codebuddy-code，"
     "然后在终端运行 codebuddy 并输入 /login。"
 )
-LOGIN_HINT = "WorkBuddy CLI 未登录或登录已失效，请在终端运行 codebuddy 并输入 /login。"
-MISSING_HINT = "未检测到官方独立 WorkBuddy CLI。"
+LOGIN_HINT = "CodeBuddy CLI 未登录或登录已失效，请在终端运行 codebuddy 并输入 /login。"
+MISSING_HINT = "未检测到官方独立 CodeBuddy CLI。"
 BUNDLED_MARKERS = ("workbuddy", "app.asar.unpacked")
 
 __all__ = [
@@ -43,8 +43,8 @@ class WorkBuddyHarness(CliHarness):
     missing_hint = MISSING_HINT
     install_hint = INSTALL_HINT
     ready_note = "已检测到官方独立 CLI，登录请在终端完成"
-    empty_result = "WorkBuddy 返回为空"
-    start_failed = "无法启动 WorkBuddy CLI"
+    empty_result = "CodeBuddy 返回为空"
+    start_failed = "无法启动 CodeBuddy CLI"
     login_hint = LOGIN_HINT
 
     def resolve_launch(self) -> list[str] | None:

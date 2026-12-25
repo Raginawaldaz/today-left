@@ -18,7 +18,11 @@ from app.agent.kimi_cli import KimiCliHarness, parse_kimi_line
 from app.agent.minimax_cli import MiniMaxCliHarness, parse_minimax_line
 from app.agent.muse_cli import MuseCliHarness, find_muse_native, parse_muse_line
 from app.agent.pi_cli import PiCliHarness, parse_pi_line
+from app.agent.qoder_cli import QoderCliHarness, _is_qoder_ide, parse_qoder_line
+from app.agent.qoder_cn_cli import QoderCnCliHarness
 from app.agent.registry import registered_harnesses, set_harnesses_for_tests
+from app.agent.trae_cli import TraeCliHarness, _is_rejected_trae, parse_trae_line
+from app.agent.workbuddy import WorkBuddyHarness
 from app.agent.zcode_cli import ZcodeCliHarness, parse_zcode_line
 
 SKIP_FLAGS = (
@@ -125,6 +129,9 @@ def test_new_harness_commands_keep_prompt_without_skip_flags() -> None:
         ZcodeCliHarness().build_args(MULTILINE_PROMPT),
         CopilotCliHarness().build_args(MULTILINE_PROMPT),
         GeminiCliHarness().build_args(MULTILINE_PROMPT),
+        QoderCliHarness().build_args(MULTILINE_PROMPT),
+        QoderCnCliHarness().build_args(MULTILINE_PROMPT),
+        TraeCliHarness().build_args(MULTILINE_PROMPT),
     ]
     for command in cases:
         _assert_safe_command(command, MULTILINE_PROMPT)
@@ -305,6 +312,89 @@ def test_parse_copilot_and_gemini_streams() -> None:
     assert result == "好了"
 
 
+def test_qoder_commands_use_accept_edits() -> None:
+    expected = [
+        "-p",
+        "解释",
+        "--output-format",
+        "stream-json",
+        "--permission-mode",
+        "accept_edits",
+    ]
+    assert QoderCliHarness().build_args("解释") == expected
+    assert QoderCnCliHarness().build_args("解释") == expected
+
+
+def test_trae_command_uses_workspace_write_sandbox() -> None:
+    command = TraeCliHarness().build_args("看结构")
+    assert command == ["exec", "--json", "--sandbox", "workspace-write", "看结构"]
+    assert "--skip-git-repo-check" not in command
+
+
+def test_parse_qoder_stream() -> None:
+    text, tool, result = parse_qoder_line(
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"先看文件"},{"type":"function","name":"Read"}]}}'
+    )
+    assert text == "先看文件"
+    assert tool == "Read"
+    assert result == ""
+    text, tool, result = parse_qoder_line(
+        '{"type":"result","subtype":"success","result":"已经改完"}'
+    )
+    assert result == "已经改完"
+
+
+def test_parse_trae_stream() -> None:
+    text, tool, result = parse_trae_line(
+        '{"type":"item.started","item":{"type":"command_execution","command":"ls"}}'
+    )
+    assert tool == "ls"
+    text, tool, result = parse_trae_line(
+        '{"type":"item.completed","item":{"type":"agent_message","text":"结构如下"}}'
+    )
+    assert result == "结构如下"
+
+
+def test_qoder_rejects_ide_and_keeps_cli(monkeypatch, tmp_path) -> None:
+    ide = tmp_path / "Programs" / "Qoder" / "Qoder.exe"
+    ide.parent.mkdir(parents=True)
+    ide.write_bytes(b"")
+    cli = tmp_path / "qodercli.exe"
+    cli.write_bytes(b"")
+
+    def fake_which(name: str) -> str | None:
+        if name == "qoder":
+            return str(ide)
+        return None
+
+    monkeypatch.setattr("app.agent.qoder_cli.shutil.which", fake_which)
+    monkeypatch.setattr("app.agent.qoder_cli._cli_candidates", lambda: (cli,))
+    assert _is_qoder_ide(str(ide))
+    assert not _is_qoder_ide(str(cli))
+    assert QoderCliHarness().resolve_launch() == [str(cli)]
+
+
+def test_trae_rejects_ide_and_open_source_cli() -> None:
+    assert _is_rejected_trae(r"C:\Users\me\AppData\Local\Programs\Trae\Trae.exe")
+    assert _is_rejected_trae(r"C:\Users\me\AppData\Roaming\npm\trae-cli.cmd")
+    assert _is_rejected_trae(r"C:\cli\trae-agent.exe")
+    assert not _is_rejected_trae(r"C:\Users\me\AppData\Local\Programs\TraeCLI\bin\traex.exe")
+
+
+def test_trae_cmd_wrapper_resolves_native_exe(tmp_path) -> None:
+    native = tmp_path / "traex.exe"
+    native.write_bytes(b"")
+    wrapper = tmp_path / "traecli.cmd"
+    wrapper.write_text('@echo off\r\n"%~dp0traex.exe" %*\r\n', encoding="utf-8")
+    assert resolve_launch(str(wrapper)) == [str(native)]
+
+
+def test_codebuddy_display_name_keeps_workbuddy_id() -> None:
+    harness = WorkBuddyHarness()
+    assert harness.harness_id == "workbuddy"
+    assert harness.display_name == "CodeBuddy"
+
+
 def test_cmd_wrapper_resolves_node_script(tmp_path) -> None:
     script = tmp_path / "cli.js"
     script.write_text("console.log(1)", encoding="utf-8")
@@ -390,4 +480,7 @@ def test_registry_keeps_original_order_and_adds_new_ids() -> None:
         "zcode",
         "copilot",
         "gemini",
+        "qoder",
+        "qoder-cn",
+        "trae",
     ]

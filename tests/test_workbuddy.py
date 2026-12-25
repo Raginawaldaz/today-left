@@ -1,4 +1,4 @@
-"""WorkBuddy 官方 CLI 探测、命令组装与 stream-json 解析。"""
+"""CodeBuddy 官方 CLI 探测、命令组装与 stream-json 解析。"""
 
 from __future__ import annotations
 
@@ -33,6 +33,14 @@ def test_build_cli_command_uses_headless_flags(tmp_path) -> None:
     assert "-y" not in command
     assert "--dangerously-skip-permissions" not in command
     assert "cmd.exe" not in joined
+
+
+def test_display_name_is_codebuddy() -> None:
+    harness = WorkBuddyHarness()
+    assert harness.harness_id == "workbuddy"
+    assert harness.display_name == "CodeBuddy"
+    info = harness.detect()
+    assert info.display_name == "CodeBuddy"
 
 
 def test_build_cli_command_keeps_multiline_prompt(tmp_path) -> None:
