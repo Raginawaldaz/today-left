@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from app.agent.job import (
 from app.agent.options import capability, list_run_choices, sanitize_run_options
 from app.agent.registry import default_harness_id, get_harness, list_harnesses
 from app.agent.session_publish import clip_session_title
-from app.pet.service import PetAccessError, _call_store
+from app.pet.service import PetAccessError, _call_store, split_quick_text
 from app.pet.window import pet_agent_id, pet_agent_run, set_pet_agent_id, set_pet_agent_run
 from app.core.session import is_logged_in
 
@@ -150,11 +151,27 @@ def dispatch_prompt(
             prompt,
             workdir,
             options=_with_session_title(resolve_run_options(chosen, options), clean),
+            on_success=lambda _result: _record_prompt_done(clean),
         )
         started["cwd"] = workdir
         return started
 
     return _safe_store(load)
+
+
+def _record_prompt_done(text: str) -> int | None:
+    """临时指令成功后记成今天已完成的任务，返回任务 id；已退出登录则跳过。"""
+    title, detail = split_quick_text(text)
+
+    def write() -> int:
+        created = db.create_task(title, detail, None, "medium", date.today())
+        done = db.update_task(int(created["id"]), {"status": "done"})
+        return int((done or created)["id"])
+
+    try:
+        return _call_store(write)
+    except PetAccessError:
+        return None
 
 
 def select_harness(harness_id: str) -> dict[str, Any]:

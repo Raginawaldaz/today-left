@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -80,8 +81,12 @@ class AgentJobRunner:
         cwd: str,
         task_id: int | None = None,
         options: RunOptions | None = None,
+        on_success: Callable[[str], int | None] | None = None,
     ) -> dict[str, Any]:
-        """启动一次任务；已有任务在跑时拒绝。"""
+        """启动一次任务；已有任务在跑时拒绝。
+
+        on_success 在成功且未被取消时调用，返回新记下的任务 id（没有则返回 None）。
+        """
         harness = get_harness(harness_id)
         if harness is None:
             return {"ok": False, "detail": MISSING_HARNESS_DETAIL}
@@ -109,7 +114,7 @@ class AgentJobRunner:
         run_options = replace(self._options, session_title=self._session_title)
         worker = threading.Thread(
             target=self._run_job,
-            args=(harness, prompt, cwd, run_options),
+            args=(harness, prompt, cwd, run_options, on_success),
             name="agent-job",
             daemon=True,
         )
@@ -131,7 +136,14 @@ class AgentJobRunner:
             harness.cancel()
         return {"ok": True, "status": STATUS_RUNNING}
 
-    def _run_job(self, harness: Any, prompt: str, cwd: str, options: RunOptions) -> None:
+    def _run_job(
+        self,
+        harness: Any,
+        prompt: str,
+        cwd: str,
+        options: RunOptions,
+        on_success: Callable[[str], int | None] | None = None,
+    ) -> None:
         try:
             result = self._run_with_login_retry(harness, prompt, cwd, options)
         except HarnessError as exc:
@@ -144,7 +156,22 @@ class AgentJobRunner:
             self._finish_error("Agent 执行失败")
             return
         self._remember_session(harness, cwd)
-        self._finish_success(result)
+        recorded_task_id = None if self._is_cancel_requested() else self._record_success(on_success, result)
+        self._finish_success(result, recorded_task_id)
+
+    def _record_success(
+        self,
+        on_success: Callable[[str], int | None] | None,
+        result: str,
+    ) -> int | None:
+        """成功后让调用方记账；失败只记日志，不影响任务结果。"""
+        if on_success is None:
+            return None
+        try:
+            return on_success(str(result or "").strip())
+        except Exception:
+            get_logger().exception("agent_job_record_failed")
+            return None
 
     def _run_with_login_retry(
         self,
@@ -228,8 +255,10 @@ class AgentJobRunner:
                 return
             self._progress = clean[:PROGRESS_TEXT_MAX]
 
-    def _finish_success(self, result: str) -> None:
+    def _finish_success(self, result: str, recorded_task_id: int | None = None) -> None:
         with self._lock:
+            if recorded_task_id is not None and self._task_id is None:
+                self._task_id = recorded_task_id
             if self._cancel_requested:
                 self._status = STATUS_CANCELLED
                 self._detail = CANCELLED_DETAIL
@@ -353,9 +382,10 @@ def start_job(
     cwd: str,
     task_id: int | None = None,
     options: RunOptions | None = None,
+    on_success: Callable[[str], int | None] | None = None,
 ) -> dict[str, Any]:
     """启动一次 Agent 任务。"""
-    return _RUNNER.start(harness_id, prompt, cwd, task_id, options)
+    return _RUNNER.start(harness_id, prompt, cwd, task_id, options, on_success)
 
 
 def open_recorded_session(task_id: int | None = None) -> dict[str, Any]:
