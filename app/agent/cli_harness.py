@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -218,6 +219,44 @@ def find_node(near: Path | None = None) -> str | None:
         if found and Path(found).is_file():
             return found
     return None
+
+
+def decode_json_object(line: str) -> dict[str, Any] | None:
+    """把一行输出解析成 JSON 对象；空行、非 JSON 或非对象时返回 None。"""
+    raw = line.strip()
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return payload
+
+
+def home_and_npm_candidates(names: Sequence[str]) -> tuple[Path, ...]:
+    """收集用户目录与 npm 全局目录里的常见 CLI 入口。"""
+    home = Path.home()
+    items: list[Path] = []
+    for name in names:
+        items.append(home / ".local" / "bin" / f"{name}.exe")
+        items.append(home / ".local" / "bin" / name)
+        items.append(home / ".local" / "bin" / f"{name}.cmd")
+    if sys.platform != WINDOWS_PLATFORM:
+        return tuple(items)
+    appdata = os.environ.get("APPDATA", "")
+    if appdata:
+        npm_dir = Path(appdata) / "npm"
+        for name in names:
+            items.extend(
+                [
+                    npm_dir / f"{name}.cmd",
+                    npm_dir / f"{name}.exe",
+                    npm_dir / name,
+                ]
+            )
+    return tuple(items)
 
 
 def parse_stream_line(line: str) -> tuple[str, str, str]:

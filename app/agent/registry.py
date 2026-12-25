@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
-from app.agent.harness import AgentHarness, HarnessInfo
 from app.agent.agy_cli import AgyCliHarness
 from app.agent.claude_cli import ClaudeCliHarness
+from app.agent.codex_cli import CodexCliHarness
+from app.agent.copilot_cli import CopilotCliHarness
 from app.agent.cursor_agent import CursorAgentHarness
+from app.agent.dsh_cli import DshCliHarness
+from app.agent.gemini_cli import GeminiCliHarness
+from app.agent.grok_cli import GrokCliHarness
+from app.agent.harness import AgentHarness, HarnessInfo
+from app.agent.kimi_cli import KimiCliHarness
+from app.agent.minimax_cli import MiniMaxCliHarness
+from app.agent.muse_cli import MuseCliHarness
+from app.agent.pi_cli import PiCliHarness
 from app.agent.workbuddy import WorkBuddyHarness
+from app.agent.zcode_cli import ZcodeCliHarness
 
 _TEST_HARNESSES: list[AgentHarness] | None = None
 _DEFAULT_HARNESSES: list[AgentHarness] | None = None
@@ -20,6 +30,16 @@ def _builtin_harnesses() -> list[AgentHarness]:
             CursorAgentHarness(),
             AgyCliHarness(),
             WorkBuddyHarness(),
+            PiCliHarness(),
+            DshCliHarness(),
+            KimiCliHarness(),
+            MiniMaxCliHarness(),
+            CodexCliHarness(),
+            GrokCliHarness(),
+            MuseCliHarness(),
+            ZcodeCliHarness(),
+            CopilotCliHarness(),
+            GeminiCliHarness(),
         ]
     return _DEFAULT_HARNESSES
 
