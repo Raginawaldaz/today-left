@@ -17,6 +17,7 @@ from app.agent.harness import HarnessError, RunOptions
 from app.agent.kimi_cli import KimiCliHarness, parse_kimi_line
 from app.agent.minimax_cli import MiniMaxCliHarness, parse_minimax_line
 from app.agent.muse_cli import MuseCliHarness, find_muse_native, parse_muse_line
+from app.agent.opencode_cli import OpencodeCliHarness, parse_opencode_line
 from app.agent.pi_cli import PiCliHarness, parse_pi_line
 from app.agent.qoder_cli import QoderCliHarness, _is_qoder_ide, parse_qoder_line
 from app.agent.qoder_cn_cli import QoderCnCliHarness
@@ -196,6 +197,7 @@ def test_new_harness_commands_keep_prompt_without_skip_flags() -> None:
         QoderCliHarness().build_args(MULTILINE_PROMPT),
         QoderCnCliHarness().build_args(MULTILINE_PROMPT),
         TraeCliHarness().build_args(MULTILINE_PROMPT),
+        OpencodeCliHarness().build_args(MULTILINE_PROMPT),
     ]
     for command in cases:
         _assert_safe_command(command, MULTILINE_PROMPT)
@@ -423,6 +425,47 @@ def test_trae_command_uses_workspace_write_sandbox() -> None:
     assert "--skip-git-repo-check" not in command
 
 
+def test_opencode_command_uses_json_run() -> None:
+    assert OpencodeCliHarness().build_args("看结构") == ["run", "--format", "json", "看结构"]
+
+
+def test_opencode_command_adds_model_and_plan() -> None:
+    command = OpencodeCliHarness().build_args(
+        "看结构",
+        RunOptions(model="anthropic/claude-sonnet-4", mode="plan"),
+    )
+    assert command == [
+        "run",
+        "--format",
+        "json",
+        "--model",
+        "anthropic/claude-sonnet-4",
+        "--agent",
+        "plan",
+        "看结构",
+    ]
+    assert "--dangerously-skip-permissions" not in command
+
+
+def test_parse_opencode_stream() -> None:
+    text, tool, result, failure = parse_opencode_line(
+        '{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"结构如下"}}'
+    )
+    assert text == "结构如下"
+    assert result == "结构如下"
+    assert failure == ""
+    text, tool, result, failure = parse_opencode_line(
+        '{"type":"tool_use","part":{"type":"tool","tool":"bash","state":{"status":"completed"}}}'
+    )
+    assert tool == "bash"
+    assert result == ""
+    text, tool, result, failure = parse_opencode_line(
+        '{"type":"error","error":{"name":"APIError","data":{"message":"模型不可用"}}}'
+    )
+    assert failure == "模型不可用"
+    assert parse_opencode_line('{"type":"step_start"}') == ("", "", "", "")
+
+
 def test_parse_qoder_stream() -> None:
     text, tool, result = parse_qoder_line(
         '{"type":"assistant","message":{"content":[{"type":"text","text":"先看文件"},{"type":"function","name":"Read"}]}}'
@@ -575,4 +618,5 @@ def test_registry_keeps_original_order_and_adds_new_ids() -> None:
         "qoder",
         "qoder-cn",
         "trae",
+        "opencode",
     ]

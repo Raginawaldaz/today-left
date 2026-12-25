@@ -12,6 +12,7 @@ from app.agent.options import (
     list_run_choices,
     parse_agy_models,
     parse_cursor_models,
+    parse_opencode_models,
     parse_pi_models,
     parse_workbuddy_models,
     sanitize_run_options,
@@ -54,6 +55,10 @@ def test_parse_model_lists() -> None:
         "Currently supported: (auto, glm-5.1, kimi-k2.5)"
     )
     assert [item["id"] for item in workbuddy] == ["auto", "glm-5.1", "kimi-k2.5"]
+    opencode = parse_opencode_models(
+        "anthropic/claude-sonnet-4\nopenai/gpt-5\nanthropic/claude-sonnet-4\nnoise line\n"
+    )
+    assert [item["id"] for item in opencode] == ["anthropic/claude-sonnet-4", "openai/gpt-5"]
 
 
 def test_claude_choices_and_sanitize_drop_unknown_values() -> None:

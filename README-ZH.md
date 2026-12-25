@@ -192,7 +192,7 @@ API Key 按当前账户加密保存，不会再显示在页面上。修改接口
 
 小羊可以把一条任务交给你电脑上已有的编程 Agent 去做。这和提醒无关，也不需要配置 LLM。
 
-支持的 Agent：Claude Code、Cursor Agent、Antigravity（`agy`）、WorkBuddy、Pi、DeepSeek Harness（`dsh`）、Kimi Code、MiniMax Code、Codex CLI、Grok Build、Muse Code、ZCode、GitHub Copilot、Gemini CLI、Qoder、Qoder CN、TRAE CLI。
+支持的 Agent：Claude Code、Cursor Agent、Antigravity（`agy`）、WorkBuddy、Pi、DeepSeek Harness（`dsh`）、Kimi Code、MiniMax Code、Codex CLI、Grok Build、Muse Code、ZCode、GitHub Copilot、Gemini CLI、Qoder、Qoder CN、TRAE CLI、opencode。
 
 使用方式：
 
@@ -208,7 +208,7 @@ API Key 按当前账户加密保存，不会再显示在页面上。修改接口
 - 程序不会加跳过权限检查的参数，需要运行命令的步骤可能被拒绝，结果里会显示出来
 - 同一时间只运行一个任务，单个任务最长 15 分钟
 - WorkBuddy 优先使用独立的 `codebuddy` CLI；没装时使用 WorkBuddy 桌面端自带的无头内核。未登录或登录失效时，第一次交给它会在后台启动临时登录服务并用默认浏览器打开登录页，登录成功后原任务自动继续；不需要手动运行 `/login` 或在命令行里操作
-- Claude Code、Cursor Agent、Antigravity、WorkBuddy、Pi、GitHub Copilot 还可以在确认时选模型，以及（支持时）思考强度和模式（Agent / Plan / Ask）
+- Claude Code、Cursor Agent、Antigravity、WorkBuddy、Pi、GitHub Copilot、opencode 还可以在确认时选模型，以及（支持时）思考强度和模式（Agent / Plan / Ask）
 
 ## 打包
 

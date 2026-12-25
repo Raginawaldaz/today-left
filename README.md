@@ -194,7 +194,7 @@ When the sheep is visible, both kinds appear in its speech bubble. When it is hi
 
 The sheep can hand a task to a coding agent already on your computer. This is separate from reminders and does not need an LLM configured.
 
-Supported agents: Claude Code, Cursor Agent, Antigravity (`agy`), WorkBuddy, Pi, DeepSeek Harness (`dsh`), Kimi Code, MiniMax Code, Codex CLI, Grok Build, Muse Code, ZCode, GitHub Copilot, Gemini CLI, Qoder, Qoder CN, and TRAE CLI.
+Supported agents: Claude Code, Cursor Agent, Antigravity (`agy`), WorkBuddy, Pi, DeepSeek Harness (`dsh`), Kimi Code, MiniMax Code, Codex CLI, Grok Build, Muse Code, ZCode, GitHub Copilot, Gemini CLI, Qoder, Qoder CN, TRAE CLI, and opencode.
 
 How it works:
 
@@ -210,7 +210,7 @@ Keep in mind:
 - No flag that skips permission checks is passed, so a step that needs to run a command may be refused; this is shown in the result
 - Only one job runs at a time, and a job is limited to 15 minutes
 - WorkBuddy prefers the standalone `codebuddy` CLI. If it is not installed, the headless kernel bundled with the WorkBuddy desktop app is used. When it is not signed in or the session expires, the first hand-off starts a temporary local sign-in service and opens the login page in your default browser; the original task continues automatically after sign-in, with no need to run `/login` or use a terminal
-- For Claude Code, Cursor Agent, Antigravity, WorkBuddy, Pi, and GitHub Copilot, the confirmation step also lets you choose the model and, where supported, thinking effort and mode (Agent / Plan / Ask)
+- For Claude Code, Cursor Agent, Antigravity, WorkBuddy, Pi, GitHub Copilot, and opencode, the confirmation step also lets you choose the model and, where supported, thinking effort and mode (Agent / Plan / Ask)
 
 ## Packaging
 

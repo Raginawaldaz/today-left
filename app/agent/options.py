@@ -135,6 +135,20 @@ def parse_workbuddy_models(text: str) -> list[dict[str, str]]:
     return items
 
 
+def parse_opencode_models(text: str) -> list[dict[str, str]]:
+    """解析 `opencode models` 每行的 provider/model。"""
+    items: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for raw in text.splitlines():
+        parts = raw.split()
+        model_id = parts[0] if len(parts) == 1 else ""
+        if "/" not in model_id or model_id in seen or not _valid_choice(model_id):
+            continue
+        seen.add(model_id)
+        items.append(_choice(model_id, model_id))
+    return items
+
+
 def _cached_models(harness_id: str, spec: dict[str, tuple[str, ...] | str]) -> list[dict[str, str]]:
     with _CACHE_LOCK:
         cached = _MODEL_CACHE.get(harness_id)
@@ -172,6 +186,8 @@ def _list_args(source: str) -> list[str]:
         return ["--list-models"]
     if source == "workbuddy":
         return ["--help"]
+    if source == "opencode":
+        return ["models"]
     return []
 
 
@@ -184,6 +200,8 @@ def _parse_listed_models(source: str, text: str) -> list[dict[str, str]]:
         return parse_cursor_models(text)
     if source == "workbuddy":
         return parse_workbuddy_models(text)
+    if source == "opencode":
+        return parse_opencode_models(text)
     return []
 
 
@@ -301,6 +319,11 @@ _CAPABILITIES: dict[str, dict[str, tuple[str, ...] | str]] = {
     "pi": {
         "models": "pi",
         "efforts": ("off", "minimal", "low", "medium", "high", "xhigh", "max"),
+        "modes": (MODE_AGENT, MODE_PLAN),
+    },
+    "opencode": {
+        "models": "opencode",
+        "efforts": (),
         "modes": (MODE_AGENT, MODE_PLAN),
     },
     "copilot": {
