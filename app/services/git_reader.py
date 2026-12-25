@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from app.logging_setup import get_logger
+from app.core.logging_setup import get_logger
 
 GIT_TIMEOUT_SECONDS = 10
 GIT_DATE_BUFFER_DAYS = 1

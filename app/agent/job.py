@@ -6,9 +6,9 @@ import threading
 import time
 from typing import Any
 
-from app.agent_harness import HarnessError, HarnessStartError
-from app.agent_registry import get_harness
-from app.logging_setup import get_logger
+from app.agent.harness import HarnessError, HarnessStartError
+from app.agent.registry import get_harness
+from app.core.logging_setup import get_logger
 
 STATUS_IDLE = "idle"
 STATUS_RUNNING = "running"

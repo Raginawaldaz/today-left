@@ -10,11 +10,11 @@ from typing import Any
 import httpx2
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
-from app.db import append_llm_log
-from app.logging_setup import log_llm_failure
-from app.schemas import ExtractDraft
-from app.session import SessionError
-from app.settings import load_settings
+from app.core.db import append_llm_log
+from app.core.logging_setup import log_llm_failure
+from app.core.schemas import ExtractDraft
+from app.core.session import SessionError
+from app.core.settings import load_settings
 
 SYSTEM_PROMPT = """你是工作清单助手。根据用户输入，整理出项目和待办。
 只返回 JSON，不要 Markdown，不要解释。格式如下：

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.agent_registry import (
+from app.agent.registry import (
     default_harness_id,
     get_harness,
     list_harnesses,

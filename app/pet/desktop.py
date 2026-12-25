@@ -5,11 +5,11 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from app.agent_job import cancel_job
-from app.logging_setup import get_logger
-from app.pet_card import PetCardApi
-from app.pet_service import pet_public_snapshot
-from app.pet_window import (
+from app.agent.job import cancel_job
+from app.core.logging_setup import get_logger
+from app.pet.card import PetCardApi
+from app.pet.service import pet_public_snapshot
+from app.pet.window import (
     WindowsPet,
     clamp_origin,
     pet_enabled,
@@ -98,7 +98,7 @@ class PetDesktop:
 
     def choose_workdir(self) -> dict[str, Any]:
         """弹出系统目录选择框，供桌宠派发 Agent 使用。"""
-        from app.desktop import _choose_directory
+        from app.core.desktop import _choose_directory
 
         try:
             selected = _choose_directory()

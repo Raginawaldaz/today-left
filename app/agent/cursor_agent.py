@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from app.services.cli_harness import OUTPUT_FORMAT, CliHarness, find_launch, find_node
+from app.agent.cli_harness import OUTPUT_FORMAT, CliHarness, find_launch, find_node
 
 HARNESS_ID = "cursor"
 DISPLAY_NAME = "Cursor Agent"

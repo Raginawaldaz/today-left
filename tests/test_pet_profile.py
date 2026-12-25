@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from app.pet_motion import SPRITE_DRAFT, SPRITE_HAPPY, SPRITE_IDLE, SPRITE_URGENT
-from app.pet_profile import (
+from app.pet.motion import SPRITE_DRAFT, SPRITE_HAPPY, SPRITE_IDLE, SPRITE_URGENT
+from app.pet.profile import (
     DEFAULT_BACK,
     DEFAULT_NAME,
     DEFAULT_PETTED_LINES,

@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from app.pet_window import (
+from app.pet.window import (
     PET_SIZE_DEFAULT,
     PET_SIZE_MAX,
     PET_SIZE_MIN,
@@ -241,9 +241,9 @@ def test_display_bubble_prefers_due_reminder_over_status() -> None:
 @pytest.mark.skipif(sys.platform != "win32", reason="分层窗口仅 Windows")
 def test_loaded_sprite_does_not_lock_source_file(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    from app.paths import static_dir
-    from app.pet_profile import save_image
-    from app.pet_window import _bitmap_from_path, _load_winforms
+    from app.core.paths import static_dir
+    from app.pet.profile import save_image
+    from app.pet.window import _bitmap_from_path, _load_winforms
     from tests.test_pet_profile import png_bytes
 
     source = static_dir() / "pet" / "sheep_idle.png"
@@ -267,7 +267,7 @@ def test_loaded_sprite_does_not_lock_source_file(tmp_path, monkeypatch) -> None:
 def test_layered_update_after_hide_before_first_paint(
     click_through: bool, width: int, height: int
 ) -> None:
-    from app.pet_window import (
+    from app.pet.window import (
         _apply_layered_style,
         _layered_form,
         _load_winforms,

@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from app.pet_bridge import (
+from app.pet.bridge import (
     PET_TOKEN_HEADER,
     activate_bridge_for_tests,
     clear_bridge_for_tests,

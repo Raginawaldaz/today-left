@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from app.services.cli_harness import OUTPUT_FORMAT, CliHarness, find_launch
+from app.agent.cli_harness import OUTPUT_FORMAT, CliHarness, find_launch
 
 HARNESS_ID = "agy"
 DISPLAY_NAME = "Antigravity"

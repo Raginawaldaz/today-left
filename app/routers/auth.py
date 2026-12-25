@@ -4,18 +4,18 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response
 
-from app import db
-from app.accounts import (
+from app.core import db
+from app.core.accounts import (
     AccountError,
     authenticate,
     has_accounts,
     normalize_username,
     register_account,
 )
-from app.agent_job import cancel_job, clear_task_jobs
-from app.remember_login import apply_remember_choice, remembered_login_payload
-from app.schemas import AuthStatusOut, LoginRequest, RegisterRequest, RememberedLoginOut
-from app.session import (
+from app.agent.job import cancel_job, clear_task_jobs
+from app.core.remember_login import apply_remember_choice, remembered_login_payload
+from app.core.schemas import AuthStatusOut, LoginRequest, RegisterRequest, RememberedLoginOut
+from app.core.session import (
     SESSION_COOKIE,
     SessionError,
     current_session,

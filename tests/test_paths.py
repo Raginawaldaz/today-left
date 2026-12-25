@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.paths import (
+from app.core.paths import (
     _drive_letter,
     _find_existing_today_left_root,
     _list_fixed_drive_roots,
@@ -24,7 +24,7 @@ def isolated_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localapp"))
     fake_drives = _fake_drives(tmp_path, ["C", "D"])
     monkeypatch.setattr(
-        "app.paths._list_fixed_drive_roots",
+        "app.core.paths._list_fixed_drive_roots",
         lambda: list(fake_drives),
     )
     return tmp_path
@@ -47,7 +47,7 @@ def _use_drive_letters(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, letters: list[str]
 ) -> list[Path]:
     roots = _fake_drives(tmp_path, letters)
-    monkeypatch.setattr("app.paths._list_fixed_drive_roots", lambda: list(roots))
+    monkeypatch.setattr("app.core.paths._list_fixed_drive_roots", lambda: list(roots))
     return roots
 
 
@@ -193,7 +193,7 @@ def test_frozen_reuses_dir_that_appears_before_create(
         return _find_existing_today_left_root()
 
     monkeypatch.setattr(
-        "app.paths._find_existing_today_left_root", find_after_first_miss
+        "app.core.paths._find_existing_today_left_root", find_after_first_miss
     )
     expected = (drive_d / "today-left" / "data").resolve()
     assert data_dir() == expected
@@ -243,7 +243,7 @@ def test_frozen_scan_beats_remembered_data(
 def test_frozen_exe_under_dist_uses_project_data_when_no_drives(
     isolated_paths: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("app.paths._list_fixed_drive_roots", lambda: [])
+    monkeypatch.setattr("app.core.paths._list_fixed_drive_roots", lambda: [])
     root = isolated_paths / "proj"
     _make_project_with_dist_exe(root, monkeypatch)
     expected = (root / "data").resolve()
@@ -254,7 +254,7 @@ def test_frozen_exe_under_dist_uses_project_data_when_no_drives(
 def test_frozen_exe_moved_away_uses_remembered_data(
     isolated_paths: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("app.paths._list_fixed_drive_roots", lambda: [])
+    monkeypatch.setattr("app.core.paths._list_fixed_drive_roots", lambda: [])
     remembered = (isolated_paths / "remembered-data").resolve()
     remembered.mkdir()
     _write_remembered(remembered)
@@ -265,7 +265,7 @@ def test_frozen_exe_moved_away_uses_remembered_data(
 def test_frozen_without_project_or_remember_falls_back_beside_exe(
     isolated_paths: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("app.paths._list_fixed_drive_roots", lambda: [])
+    monkeypatch.setattr("app.core.paths._list_fixed_drive_roots", lambda: [])
     exe_dir = isolated_paths / "alone"
     _make_frozen_exe(exe_dir, monkeypatch)
     assert data_dir() == (exe_dir / "data").resolve()
@@ -305,7 +305,7 @@ def test_invalid_remember_file_creates_on_scan_drive(
 def test_invalid_remember_file_is_ignored_without_drives(
     isolated_paths: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
-    monkeypatch.setattr("app.paths._list_fixed_drive_roots", lambda: [])
+    monkeypatch.setattr("app.core.paths._list_fixed_drive_roots", lambda: [])
     exe_dir = isolated_paths / "alone"
     _make_frozen_exe(exe_dir, monkeypatch)
     if kind == "empty":

@@ -5,14 +5,14 @@ from __future__ import annotations
 import time
 from datetime import date
 
-from app.agent_job import (
+from app.agent.job import (
     STATUS_RUNNING,
     STATUS_SUCCEEDED,
     job_snapshot,
     reset_job_runner_for_tests,
 )
-from app.agent_registry import set_harnesses_for_tests
-from app.pet_card import PetCardApi
+from app.agent.registry import set_harnesses_for_tests
+from app.pet.card import PetCardApi
 from tests.fakes import FakeHarness
 
 
@@ -59,7 +59,7 @@ def test_card_open_and_close_callbacks(client) -> None:
 
 def test_card_profile_skips_image_when_revision_matches(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    from app.pet_profile import revision, save_image, save_name
+    from app.pet.profile import revision, save_image, save_name
     from tests.test_pet_profile import png_bytes
 
     api, _calls = _api()
@@ -134,7 +134,7 @@ def test_card_dispatch_task_uses_project_repo(client, tmp_path) -> None:
     reset_job_runner_for_tests()
     fake = FakeHarness()
     set_harnesses_for_tests([fake])
-    from app import db
+    from app.core import db
 
     project = client.post("/api/projects", json={"name": "仓库项目"}).json()
     db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
@@ -166,7 +166,7 @@ def test_card_keeps_previous_task_job_after_next_dispatch(client, tmp_path) -> N
     reset_job_runner_for_tests()
     fake = FakeHarness(result="第一件完成")
     set_harnesses_for_tests([fake])
-    from app import db
+    from app.core import db
 
     project = client.post("/api/projects", json={"name": "仓库项目"}).json()
     db.update_project(project["id"], {"git_repo_path": str(tmp_path)})

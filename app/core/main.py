@@ -12,12 +12,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
-from app.accounts import init_store
-from app.logging_setup import get_logger, setup_logging
-from app.paths import static_dir
-from app.pet_bridge import PET_TOKEN_HEADER, pet_token_matches
+from app.core.accounts import init_store
+from app.core.logging_setup import get_logger, setup_logging
+from app.core.paths import static_dir
+from app.pet.bridge import PET_TOKEN_HEADER, pet_token_matches
 from app.routers import auth, desktop, extract, pet, projects, settings, tasks, weekly_report
-from app.session import SESSION_COOKIE, SessionError, logout_session, token_matches
+from app.core.session import SESSION_COOKIE, SessionError, logout_session, token_matches
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")

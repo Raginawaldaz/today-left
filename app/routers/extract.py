@@ -7,10 +7,10 @@ import base64
 from fastapi import APIRouter, HTTPException, Request
 from starlette.datastructures import UploadFile
 
-from app import db
-from app.schemas import ExtractDraft, ExtractRequest, ImportRequest
+from app.core import db
+from app.core.schemas import ExtractDraft, ExtractRequest, ImportRequest
 from app.services.llm import LLMError, extract_from_text
-from app.settings import llm_ready, load_settings
+from app.core.settings import llm_ready, load_settings
 
 router = APIRouter(tags=["extract"])
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.paths import pet_state_path
+from app.core.paths import pet_state_path
 
 
 def test_desktop_prefs_require_login(raw_client) -> None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.due_popup import POPUP_HEIGHT, POPUP_MARGIN, POPUP_WIDTH, popup_origin
+from app.due.popup import POPUP_HEIGHT, POPUP_MARGIN, POPUP_WIDTH, popup_origin
 
 
 def test_popup_card_is_larger_than_message_box() -> None:

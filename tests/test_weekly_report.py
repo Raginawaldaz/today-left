@@ -6,9 +6,9 @@ from datetime import date
 import httpx2
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 
-from app.db import connect, list_llm_logs
-from app.logging_setup import setup_logging
-from app.paths import accounts_path, log_path, vault_path
+from app.core.db import connect, list_llm_logs
+from app.core.logging_setup import setup_logging
+from app.core.paths import accounts_path, log_path, vault_path
 from app.services import llm
 from tests.conftest import TEST_PASSWORD, TEST_USERNAME
 
@@ -116,14 +116,14 @@ def test_weekly_report_requires_login(raw_client):
 
 def test_complete_records_local_date_and_recomplete(client, monkeypatch):
     created = client.post("/api/tasks", json={"title": "日期落档"}).json()
-    monkeypatch.setattr("app.db.local_today", lambda: date(2026, 12, 20))
+    monkeypatch.setattr("app.core.db.local_today", lambda: date(2026, 12, 20))
     first = client.patch(f"/api/tasks/{created['id']}", json={"status": "done"}).json()
     assert first["completed_at"] == "2026-12-20"
 
     undone = client.patch(f"/api/tasks/{created['id']}", json={"status": "todo"}).json()
     assert undone["completed_at"] is None
 
-    monkeypatch.setattr("app.db.local_today", lambda: date(2026, 12, 24))
+    monkeypatch.setattr("app.core.db.local_today", lambda: date(2026, 12, 24))
     again = client.patch(f"/api/tasks/{created['id']}", json={"status": "done"}).json()
     assert again["completed_at"] == "2026-12-24"
 

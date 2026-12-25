@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from app.agent_job import (
+from app.agent.job import (
     STATUS_FAILED,
     STATUS_RUNNING,
     STATUS_SUCCEEDED,
@@ -15,7 +15,7 @@ from app.agent_job import (
     cancel_job,
     task_jobs_snapshot,
 )
-from app.agent_registry import set_harnesses_for_tests
+from app.agent.registry import set_harnesses_for_tests
 from tests.fakes import FakeHarness
 
 
@@ -76,7 +76,7 @@ def test_execution_failure_is_not_retried(tmp_path) -> None:
 def test_start_failure_retries_once(tmp_path, monkeypatch) -> None:
     fake = FakeHarness(start_failures=1, result="重试后成功")
     set_harnesses_for_tests([fake])
-    monkeypatch.setattr("app.agent_job.time.sleep", lambda _s: None)
+    monkeypatch.setattr("app.agent.job.time.sleep", lambda _s: None)
     start_job("fake", "做事", str(tmp_path))
     snap = _wait_done()
     assert snap["status"] == STATUS_SUCCEEDED

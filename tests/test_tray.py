@@ -5,8 +5,8 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-from app.desktop import CloseToTraySession
-from app.paths import icon_path
+from app.core.desktop import CloseToTraySession
+from app.core.paths import icon_path
 
 ICO_HEADER = b"\x00\x00\x01\x00"
 ICO_DIR_ENTRY_SIZE = 16

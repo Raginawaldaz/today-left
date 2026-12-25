@@ -6,12 +6,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from app import db
-from app.agent_job import cancel_job, clear_task_jobs, job_snapshot, start_job, task_jobs_snapshot
-from app.agent_registry import default_harness_id, get_harness, list_harnesses
-from app.pet_service import PetAccessError, _call_store
-from app.pet_window import pet_agent_id, set_pet_agent_id
-from app.session import is_logged_in
+from app.core import db
+from app.agent.job import cancel_job, clear_task_jobs, job_snapshot, start_job, task_jobs_snapshot
+from app.agent.registry import default_harness_id, get_harness, list_harnesses
+from app.pet.service import PetAccessError, _call_store
+from app.pet.window import pet_agent_id, set_pet_agent_id
+from app.core.session import is_logged_in
 
 PROMPT_LIMIT = 4000
 PROMPT_RULE = "请在当前工作目录完成这件事。结束后用简短中文汇报做了什么。"

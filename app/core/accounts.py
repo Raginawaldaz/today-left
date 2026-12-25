@@ -9,7 +9,7 @@ import secrets
 from datetime import datetime
 from typing import Any
 
-from app.crypto import (
+from app.core.crypto import (
     SCRYPT_DKLEN,
     SCRYPT_N,
     WRAP_DEK_VERSION,
@@ -27,7 +27,7 @@ from app.crypto import (
     wrap_associated_data,
     wrap_dek,
 )
-from app.paths import accounts_path, vaults_dir
+from app.core.paths import accounts_path, vaults_dir
 
 ACCOUNTS_VERSION = 2
 USERNAME_MIN = 1

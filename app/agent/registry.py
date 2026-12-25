@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from app.agent_harness import AgentHarness, HarnessInfo
-from app.services.agy_cli import AgyCliHarness
-from app.services.claude_cli import ClaudeCliHarness
-from app.services.cursor_agent import CursorAgentHarness
-from app.services.workbuddy import WorkBuddyHarness
+from app.agent.harness import AgentHarness, HarnessInfo
+from app.agent.agy_cli import AgyCliHarness
+from app.agent.claude_cli import ClaudeCliHarness
+from app.agent.cursor_agent import CursorAgentHarness
+from app.agent.workbuddy import WorkBuddyHarness
 
 _TEST_HARNESSES: list[AgentHarness] | None = None
 _DEFAULT_HARNESSES: list[AgentHarness] | None = None

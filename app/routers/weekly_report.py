@@ -6,8 +6,8 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app import db
-from app.schemas import (
+from app.core import db
+from app.core.schemas import (
     WeeklyReportDatesOut,
     WeeklyReportGenerateOut,
     WeeklyReportGenerateRequest,
@@ -18,7 +18,7 @@ from app.schemas import (
 )
 from app.services.git_reader import list_commit_dates, list_commits, load_commits_by_hashes
 from app.services.llm import LLMError, format_plain_report, generate_weekly_report
-from app.settings import llm_ready, load_git_authors
+from app.core.settings import llm_ready, load_git_authors
 
 router = APIRouter(tags=["weekly-report"])
 GIT_DATE_LOOKBACK_DAYS = 366

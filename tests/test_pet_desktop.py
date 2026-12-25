@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.pet_desktop import PetDesktop
-from app.pet_window import save_pet_state
+from app.pet.desktop import PetDesktop
+from app.pet.window import save_pet_state
 
 
 class FakeSession:
@@ -71,8 +71,8 @@ class FakeCard:
 
 def test_pet_desktop_skips_start_when_disabled(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    monkeypatch.setattr("app.pet_desktop.sys.platform", "win32")
-    monkeypatch.setattr("app.pet_desktop.WindowsPet", FakePet)
+    monkeypatch.setattr("app.pet.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.pet.desktop.WindowsPet", FakePet)
     FakePet.started = 0
     FakePet.hidden = False
     save_pet_state(hidden=False, x=None, y=None, enabled=False)
@@ -85,8 +85,8 @@ def test_pet_desktop_skips_start_when_disabled(tmp_path, monkeypatch) -> None:
 
 def test_pet_desktop_starts_when_enabled(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    monkeypatch.setattr("app.pet_desktop.sys.platform", "win32")
-    monkeypatch.setattr("app.pet_desktop.WindowsPet", FakePet)
+    monkeypatch.setattr("app.pet.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.pet.desktop.WindowsPet", FakePet)
     FakePet.started = 0
     FakePet.hidden = False
     save_pet_state(hidden=False, x=None, y=None, enabled=True)
@@ -102,8 +102,8 @@ def test_pet_desktop_does_not_hide_card_when_pet_already_hidden(
     tmp_path, monkeypatch
 ) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    monkeypatch.setattr("app.pet_desktop.sys.platform", "win32")
-    monkeypatch.setattr("app.pet_desktop.WindowsPet", FakePet)
+    monkeypatch.setattr("app.pet.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.pet.desktop.WindowsPet", FakePet)
     FakePet.started = 0
     FakePet.hidden = True
     save_pet_state(hidden=True, x=None, y=None, enabled=True)
@@ -122,8 +122,8 @@ def test_pet_desktop_does_not_hide_card_when_pet_already_hidden(
 
 def test_pet_desktop_recenter_skips_when_closed(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    monkeypatch.setattr("app.pet_desktop.sys.platform", "win32")
-    monkeypatch.setattr("app.pet_desktop.WindowsPet", FakePet)
+    monkeypatch.setattr("app.pet.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.pet.desktop.WindowsPet", FakePet)
     save_pet_state(hidden=False, x=None, y=None, enabled=False)
     desktop = PetDesktop(8000, FakeSession())
     assert desktop.recenter() is False
@@ -131,8 +131,8 @@ def test_pet_desktop_recenter_skips_when_closed(tmp_path, monkeypatch) -> None:
 
 def test_pet_desktop_recenter_hides_card_and_moves_pet(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    monkeypatch.setattr("app.pet_desktop.sys.platform", "win32")
-    monkeypatch.setattr("app.pet_desktop.WindowsPet", FakePet)
+    monkeypatch.setattr("app.pet.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.pet.desktop.WindowsPet", FakePet)
     FakePet.started = 0
     FakePet.hidden = False
     FakePet.recenter_calls = 0

@@ -7,8 +7,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from app.logging_setup import get_logger
-from app.pet_profile import pet_text
+from app.core.logging_setup import get_logger
+from app.pet.profile import pet_text
 
 TRAY_TOOLTIP = "today-left"
 MENU_OPEN_TEXT = "打开"

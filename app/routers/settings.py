@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from app.schemas import SettingsOut, SettingsUpdate
-from app.settings import load_git_authors, load_settings, public_settings, save_git_authors, save_settings
+from app.core.schemas import SettingsOut, SettingsUpdate
+from app.core.settings import load_git_authors, load_settings, public_settings, save_git_authors, save_settings
 
 router = APIRouter(tags=["settings"])
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from app.due_reminder import (
+from app.due.reminder import (
     SLOT_HALF_HOUR,
     SLOT_HOUR,
     acknowledge_reminder,
@@ -14,7 +14,7 @@ from app.due_reminder import (
     remaining_label,
     reminder_message,
 )
-from app.session import logout_session
+from app.core.session import logout_session
 
 
 def test_missing_due_time_defaults_to_end_of_day() -> None:

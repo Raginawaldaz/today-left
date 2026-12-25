@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from app.services.cli_harness import (
+from app.agent.cli_harness import (
     OUTPUT_FORMAT,
     CliHarness,
     find_launch,

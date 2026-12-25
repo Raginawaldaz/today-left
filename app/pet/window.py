@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.logging_setup import get_logger
-from app.paths import data_dir, pet_state_path
-from app.pet_motion import (
+from app.core.logging_setup import get_logger
+from app.core.paths import data_dir, pet_state_path
+from app.pet.motion import (
     ACTION_DANCE,
     ACTION_EAT,
     ACTION_HAPPY,
@@ -51,7 +51,7 @@ from app.pet_motion import (
     stroll_target_x,
     walk_puff,
 )
-from app.pet_profile import (
+from app.pet.profile import (
     PetText,
     builtin_sprite_path,
     pet_text,

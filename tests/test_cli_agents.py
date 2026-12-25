@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from app.services.agy_cli import AgyCliHarness, parse_agy_line
-from app.services.claude_cli import ClaudeCliHarness
-from app.services.cli_harness import resolve_cmd_wrapper, resolve_launch
-from app.services.cursor_agent import CursorAgentHarness, _version_sort_key
+from app.agent.agy_cli import AgyCliHarness, parse_agy_line
+from app.agent.claude_cli import ClaudeCliHarness
+from app.agent.cli_harness import resolve_cmd_wrapper, resolve_launch
+from app.agent.cursor_agent import CursorAgentHarness, _version_sort_key
 
 
 def test_claude_command_keeps_prompt_and_skips_bypass() -> None:

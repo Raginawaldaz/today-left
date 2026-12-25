@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from app.agent_dispatch import (
+from app.agent.dispatch import (
     agent_status,
     cancel_agent,
     dispatch_prompt,
@@ -13,8 +13,8 @@ from app.agent_dispatch import (
     prepare_task,
     select_harness,
 )
-from app.pet_profile import card_profile
-from app.pet_service import PetAccessError, pet_public_snapshot, quick_add, set_done
+from app.pet.profile import card_profile
+from app.pet.service import PetAccessError, pet_public_snapshot, quick_add, set_done
 
 
 class PetCardApi:

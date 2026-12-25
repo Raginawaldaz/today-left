@@ -8,9 +8,9 @@ from typing import Any, Callable, TypeVar
 
 from pydantic import ValidationError
 
-from app import db
-from app.schemas import TaskCreate
-from app.session import SessionError, is_logged_in
+from app.core import db
+from app.core.schemas import TaskCreate
+from app.core.session import SessionError, is_logged_in
 
 T = TypeVar("T")
 LOGGED_OUT_DETAIL = "请先登录"

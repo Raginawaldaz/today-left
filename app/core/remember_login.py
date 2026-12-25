@@ -9,8 +9,8 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
-from app.logging_setup import get_logger
-from app.paths import remember_login_path
+from app.core.logging_setup import get_logger
+from app.core.paths import remember_login_path
 
 WINDOWS_PLATFORM = "win32"
 CRYPTPROTECT_UI_FORBIDDEN = 0x01

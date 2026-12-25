@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-from app.paths import accounts_path, remember_login_path
-from app.remember_login import (
+from app.core.paths import accounts_path, remember_login_path
+from app.core.remember_login import (
     clear_remembered_login,
     load_remembered_login,
     save_remembered_login,

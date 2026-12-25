@@ -9,10 +9,10 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterator
 
-from app.crypto import CryptoError, decrypt_bytes, encrypt_bytes
-from app.paths import vault_path
-from app.schemas import Priority, TaskStatus
-from app.session import Session, SessionError, require_session
+from app.core.crypto import CryptoError, decrypt_bytes, encrypt_bytes
+from app.core.paths import vault_path
+from app.core.schemas import Priority, TaskStatus
+from app.core.session import Session, SessionError, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 LLM_LOG_KEEP = 50

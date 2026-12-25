@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.pet_motion import (
+from app.pet.motion import (
     ACTION_CARRY,
     ACTION_DRAFT,
     ACTION_HAPPY,

@@ -16,14 +16,14 @@ import uvicorn
 import webview
 from webview.window import Window
 
-from app.due_popup import show_due_card
-from app.due_reminder import acknowledge_reminder, collect_pending_reminders
-from app.logging_setup import get_logger, is_debug, setup_logging
-from app.main import app
-from app.paths import icon_path
-from app.pet_bridge import start_bridge, stop_bridge
-from app.pet_desktop import PetDesktop
-from app.pet_window import (
+from app.due.popup import show_due_card
+from app.due.reminder import acknowledge_reminder, collect_pending_reminders
+from app.core.logging_setup import get_logger, is_debug, setup_logging
+from app.core.main import app
+from app.core.paths import icon_path
+from app.pet.bridge import start_bridge, stop_bridge
+from app.pet.desktop import PetDesktop
+from app.pet.window import (
     DUE_REMINDER_BUBBLE_S,
     PET_SIZE_MAX,
     PET_SIZE_MIN,
@@ -32,7 +32,7 @@ from app.pet_window import (
     set_pet_enabled,
     set_pet_size,
 )
-from app.tray import TrayIcon
+from app.core.tray import TrayIcon
 
 WEEKLY_EXPORT_SUFFIX = ".txt"
 WINDOWS_PLATFORM = "win32"

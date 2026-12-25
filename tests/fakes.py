@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 
-from app.agent_harness import (
+from app.agent.harness import (
     AgentHarness,
     HarnessError,
     HarnessInfo,

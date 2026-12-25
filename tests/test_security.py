@@ -13,8 +13,8 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi.testclient import TestClient
 
-from app.accounts import DUMMY_HASH, DUMMY_SALT, authenticate
-from app.crypto import (
+from app.core.accounts import DUMMY_HASH, DUMMY_SALT, authenticate
+from app.core.crypto import (
     LEGACY_SCRYPT_N,
     SCRYPT_N,
     VAULT_MAGIC,
@@ -31,9 +31,9 @@ from app.crypto import (
     wrap_associated_data,
     wrap_dek,
 )
-from app.db import LLM_LOG_KEEP, append_llm_log, init_schema, list_llm_logs
-from app.logging_setup import LOG_BACKUP_COUNT, LOG_MAX_BYTES, redact_text, setup_logging
-from app.paths import accounts_path, log_path, vault_path
+from app.core.db import LLM_LOG_KEEP, append_llm_log, init_schema, list_llm_logs
+from app.core.logging_setup import LOG_BACKUP_COUNT, LOG_MAX_BYTES, redact_text, setup_logging
+from app.core.paths import accounts_path, log_path, vault_path
 from app.services import llm
 
 PASSWORD = "password1"
@@ -135,17 +135,17 @@ def _write_legacy_account(
 
 def test_redact_text_keeps_python_traceback_tokens() -> None:
     sample = (
-        'File "D:\\\\today-left\\\\app\\\\crypto.py", line 12, in hash_password\n'
+        'File "D:\\\\today-left\\\\app\\\\core\\\\crypto.py", line 12, in hash_password\n'
         "json.loads\n"
         "sqlite3.OperationalError\n"
-        "app.main\n"
+        "app.core.main\n"
         "logging_setup.py"
     )
     redacted = redact_text(sample, debug=False)
     assert "crypto.py" in redacted
     assert "json.loads" in redacted
     assert "sqlite3.OperationalError" in redacted
-    assert "app.main" in redacted
+    assert "app.core.main" in redacted
     assert "logging_setup.py" in redacted
     assert "[redacted-host]" not in redacted
 
@@ -474,7 +474,7 @@ def test_dummy_verify_uses_one_password_scrypt(
         calls.append(int(kwargs["n"]))
         return real_scrypt(*args, **kwargs)
 
-    monkeypatch.setattr("app.crypto.hashlib.scrypt", spy_scrypt)
+    monkeypatch.setattr("app.core.crypto.hashlib.scrypt", spy_scrypt)
 
     missing_calls_before = len(calls)
     missing = raw_client.post(
@@ -496,7 +496,7 @@ def test_dummy_verify_uses_one_password_scrypt(
     assert len(missing_ns) == len(wrong_ns)
 
     dummy_before = len(calls)
-    from app.accounts import _dummy_verify
+    from app.core.accounts import _dummy_verify
 
     _dummy_verify("wrong-password")
     dummy_ns = calls[dummy_before:]

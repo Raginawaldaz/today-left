@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from app.services.workbuddy import (
+from app.agent.workbuddy import (
     WorkBuddyHarness,
     _is_bundled_cli,
     build_cli_command,
@@ -90,8 +90,8 @@ def test_detect_does_not_read_credential_files(monkeypatch, tmp_path) -> None:
         return original_open(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", tracking_open)
-    monkeypatch.setattr("app.services.cli_harness.shutil.which", lambda _name: None)
-    monkeypatch.setattr("app.services.workbuddy._windows_cli_candidates", lambda: ())
+    monkeypatch.setattr("app.agent.cli_harness.shutil.which", lambda _name: None)
+    monkeypatch.setattr("app.agent.workbuddy._windows_cli_candidates", lambda: ())
     assert find_official_cli() is None
     assert not any(".codebuddy" in path.lower() for path in opened)
     cred = tmp_path / ".codebuddy" / "settings.json"
@@ -127,10 +127,10 @@ def test_run_starts_official_cli_without_secrets(monkeypatch, tmp_path) -> None:
         return _FakeProc()
 
     monkeypatch.setattr(
-        "app.services.workbuddy.WorkBuddyHarness.resolve_launch",
+        "app.agent.workbuddy.WorkBuddyHarness.resolve_launch",
         lambda self: ["C:/cli/codebuddy.exe"],
     )
-    monkeypatch.setattr("app.services.cli_harness.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("app.agent.cli_harness.subprocess.Popen", fake_popen)
     harness = WorkBuddyHarness()
     result = harness.run("请完成任务", str(tmp_path), lambda _k, _t: None, 5)
     assert result == "已经完成"

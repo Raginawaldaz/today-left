@@ -13,14 +13,14 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from app.agent_harness import (
+from app.agent.harness import (
     AgentHarness,
     HarnessError,
     HarnessInfo,
     HarnessStartError,
     ProgressCallback,
 )
-from app.logging_setup import get_logger
+from app.core.logging_setup import get_logger
 
 WINDOWS_PLATFORM = "win32"
 CMD_SUFFIXES = {".cmd", ".bat"}
