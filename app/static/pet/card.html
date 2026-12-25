@@ -40,6 +40,7 @@
     <p id="confirm-text"></p>
     <label class="confirm-prompt-label" for="confirm-prompt">提示词</label>
     <textarea id="confirm-prompt" maxlength="4000" rows="4" placeholder="可在执行前改一下提示词"></textarea>
+    <div id="confirm-run-slot" class="run-slot"></div>
     <div class="confirm-actions">
       <button type="button" id="confirm-cancel" class="ghost">取消</button>
       <button type="button" id="confirm-ok">确认执行</button>
@@ -48,25 +49,29 @@
 
   <section id="composer" class="composer" hidden>
     <textarea id="composer-text" maxlength="4000" rows="2" placeholder="写下一件事，或交代给 Agent"></textarea>
-    <div class="composer-bar">
-      <label class="agent-pick">
-        <span class="sr-only">执行的 Agent</span>
-        <select id="harness-select"></select>
-      </label>
-      <label class="agent-pick" id="mode-pick" hidden>
-        <span class="sr-only">执行模式</span>
-        <select id="mode-select"></select>
-      </label>
-    </div>
-    <div class="composer-bar" id="run-picks" hidden>
-      <label class="agent-pick" id="model-pick" hidden>
-        <span class="sr-only">模型</span>
-        <select id="model-select"></select>
-      </label>
-      <label class="agent-pick" id="effort-pick" hidden>
-        <span class="sr-only">思考强度</span>
-        <select id="effort-select"></select>
-      </label>
+    <div id="composer-run-slot" class="run-slot">
+      <div id="run-options">
+        <div class="composer-bar">
+          <label class="agent-pick">
+            <span class="sr-only">执行的 Agent</span>
+            <select id="harness-select"></select>
+          </label>
+          <label class="agent-pick" id="mode-pick" hidden>
+            <span class="sr-only">执行模式</span>
+            <select id="mode-select"></select>
+          </label>
+        </div>
+        <div class="composer-bar" id="run-picks" hidden>
+          <label class="agent-pick" id="model-pick" hidden>
+            <span class="sr-only">模型</span>
+            <select id="model-select"></select>
+          </label>
+          <label class="agent-pick" id="effort-pick" hidden>
+            <span class="sr-only">思考强度</span>
+            <select id="effort-select"></select>
+          </label>
+        </div>
+      </div>
     </div>
     <div class="composer-bar composer-actions">
       <button type="button" id="save-task">记下</button>

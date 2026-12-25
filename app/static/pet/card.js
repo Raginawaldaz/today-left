@@ -37,12 +37,12 @@ function $(id) {
 
 function setLoggedIn(loggedIn) {
   $("login-hint").hidden = loggedIn;
-  $("composer").hidden = !loggedIn;
   if (!loggedIn) {
     $("groups").replaceChildren();
     $("agent-status").hidden = true;
     hideConfirm();
   }
+  $("composer").hidden = !loggedIn || Boolean(pendingDispatch);
 }
 
 function applyProfile(profile) {
@@ -200,6 +200,7 @@ async function refreshRunChoices(force) {
   try {
     applyRunChoices(await client.agent_options(harnessId));
     optionsLoaded = true;
+    refreshConfirmHint();
   } finally {
     optionsLoading = false;
   }
@@ -428,11 +429,25 @@ function confirmHintText(cwd) {
   return `将以当前用户权限启动 ${harnessName()}，在以下目录执行，${action}\n${cwd}`;
 }
 
+function mountRunOptions(target) {
+  const options = $("run-options");
+  const slot = target === "confirm" ? $("confirm-run-slot") : $("composer-run-slot");
+  if (!options || !slot || options.parentElement === slot) return;
+  slot.append(options);
+}
+
+function refreshConfirmHint() {
+  if (!pendingDispatch || $("agent-confirm").hidden) return;
+  $("confirm-text").textContent = confirmHintText(pendingDispatch.cwd);
+}
+
 function showConfirm(text, prompt, payload) {
   pendingDispatch = payload;
   $("confirm-text").textContent = text;
   $("confirm-prompt").value = prompt || "";
+  mountRunOptions("confirm");
   $("agent-confirm").hidden = false;
+  $("composer").hidden = true;
   $("confirm-prompt").focus();
 }
 
@@ -440,6 +455,8 @@ function hideConfirm() {
   pendingDispatch = null;
   $("confirm-prompt").value = "";
   $("agent-confirm").hidden = true;
+  mountRunOptions("composer");
+  $("composer").hidden = $("login-hint").hidden === false;
 }
 
 function showBottomMessage(text) {
@@ -504,23 +521,25 @@ async function confirmDispatch() {
   const prompt = $("confirm-prompt").value.trim();
   if (!pending) return;
   if (!prompt) return;
+  const harnessId = currentHarnessId();
+  const options = currentRunOptions();
   hideConfirm();
   if (!client) return;
   let result;
   if (pending.kind === "task") {
     result = await client.dispatch_task(
       pending.taskId,
-      pending.harnessId,
+      harnessId,
       pending.cwd,
       prompt,
-      pending.options || currentRunOptions(),
+      options,
     );
   } else {
     result = await client.dispatch_prompt(
       prompt,
       pending.cwd,
-      pending.harnessId,
-      pending.options || currentRunOptions(),
+      harnessId,
+      options,
     );
   }
   if (!result || !result.ok) {
@@ -622,8 +641,12 @@ function bindUi() {
     }
     await refreshAgent();
     await refreshRunChoices(true);
+    refreshConfirmHint();
   });
-  $("mode-select").addEventListener("change", saveRunChoices);
+  $("mode-select").addEventListener("change", async () => {
+    await saveRunChoices();
+    refreshConfirmHint();
+  });
   $("model-select").addEventListener("change", saveRunChoices);
   $("effort-select").addEventListener("change", saveRunChoices);
   resizeComposer();

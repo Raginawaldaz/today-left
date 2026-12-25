@@ -234,6 +234,18 @@ body {
   gap: 8px;
 }
 
+.run-slot:empty {
+  display: none;
+}
+
+#confirm-run-slot {
+  margin: 0 0 8px;
+}
+
+#confirm-run-slot .composer-bar:first-child {
+  margin-top: 0;
+}
+
 .composer {
   border-top: 1px solid var(--line);
   padding: 10px 12px 12px;
