@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from app.logging_setup import setup_logging
-from app.paths import accounts_path, log_path, vault_path
+from app.core.logging_setup import setup_logging
+from app.core.paths import accounts_path, log_path, vault_path
 from app.services import git_reader
 from tests.conftest import TEST_PASSWORD
 from tests.test_weekly_report import _patch_llm

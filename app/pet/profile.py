@@ -10,9 +10,9 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.logging_setup import get_logger
-from app.paths import pet_custom_dir, static_dir
-from app.pet_motion import SPRITE_DRAFT, SPRITE_HAPPY, SPRITE_IDLE, SPRITE_URGENT
+from app.core.logging_setup import get_logger
+from app.core.paths import pet_custom_dir, static_dir
+from app.pet.motion import SPRITE_DRAFT, SPRITE_HAPPY, SPRITE_IDLE, SPRITE_URGENT
 
 PET_STATES = ("idle", "happy", "urgent", "draft")
 DEFAULT_NAME = "小羊"

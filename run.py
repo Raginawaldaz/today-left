@@ -13,22 +13,22 @@ def main() -> None:
     parser.add_argument("--debug", action="store_true", help="输出详细日志，默认关闭")
     args = parser.parse_args()
 
-    from app.logging_setup import setup_logging
+    from app.core.logging_setup import setup_logging
 
     setup_logging(debug=args.debug)
 
     if args.no_window:
         import uvicorn
 
-        from app.desktop import find_free_port
+        from app.core.desktop import find_free_port
 
-        from app.pet_bridge import start_bridge, stop_bridge
+        from app.pet.bridge import start_bridge, stop_bridge
 
         port = args.port or find_free_port()
         start_bridge(port)
         try:
             uvicorn.run(
-                "app.main:app",
+                "app.core.main:app",
                 host="127.0.0.1",
                 port=port,
                 log_level="debug" if args.debug else "warning",
@@ -37,7 +37,7 @@ def main() -> None:
             stop_bridge()
         return
 
-    from app.desktop import run_desktop
+    from app.core.desktop import run_desktop
 
     run_desktop(port=args.port, debug=args.debug)
 

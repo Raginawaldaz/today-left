@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.pet_bridge import activate_bridge_for_tests, clear_bridge_for_tests
+from app.pet.bridge import activate_bridge_for_tests, clear_bridge_for_tests
 from tests.test_pet_profile import png_bytes
 
 PET_TOKEN = "pet-token-for-profile-tests"

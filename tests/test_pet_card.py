@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 
-from app.pet_card import PetCardApi
+from app.agent.job import (
+    STATUS_RUNNING,
+    STATUS_SUCCEEDED,
+    job_snapshot,
+    reset_job_runner_for_tests,
+)
+from app.agent.registry import set_harnesses_for_tests
+from app.pet.card import PetCardApi
+from tests.fakes import FakeHarness
 
 
 def _api() -> tuple[PetCardApi, dict[str, int]]:
@@ -50,7 +59,7 @@ def test_card_open_and_close_callbacks(client) -> None:
 
 def test_card_profile_skips_image_when_revision_matches(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    from app.pet_profile import revision, save_image, save_name
+    from app.pet.profile import revision, save_image, save_name
     from tests.test_pet_profile import png_bytes
 
     api, _calls = _api()
@@ -62,3 +71,204 @@ def test_card_profile_skips_image_when_revision_matches(tmp_path, monkeypatch) -
     assert payload["name"] == "团子"
     assert str(payload["avatar"]).startswith("data:image/png;base64,")
     assert api.profile(payload["revision"]) == {"revision": payload["revision"]}
+
+
+def _wait_job(timeout: float = 2.0) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        snap = job_snapshot()
+        if snap["status"] != STATUS_RUNNING:
+            return snap
+        time.sleep(0.02)
+    raise AssertionError("任务未在时限内结束")
+
+
+def test_card_select_agent_is_remembered(client, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness(harness_id="fake"), FakeHarness(harness_id="other")])
+    api, _calls = _api()
+    saved = api.select_agent("other")
+    assert saved["ok"] is True
+    status = api.agent_status()
+    assert status["selected_harness_id"] == "other"
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_requires_login(raw_client) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    api, _calls = _api()
+    denied = api.dispatch_prompt("整理一下", "C:/tmp", "fake")
+    assert denied["ok"] is False
+    assert denied["logged_in"] is False
+    status = api.agent_status()
+    assert status["logged_in"] is False
+    assert status["task_jobs"] == {}
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_prompt_needs_workdir(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    api, _calls = _api()
+    missing = api.dispatch_prompt("整理目录", "", "fake")
+    assert missing["ok"] is False
+    assert missing["need_workdir"] is True
+    started = api.dispatch_prompt("整理目录", str(tmp_path), "fake")
+    assert started["ok"] is True
+    snap = _wait_job()
+    assert snap["status"] == STATUS_SUCCEEDED
+    assert snap["task_id"] is None
+    assert fake.runs
+    status = api.agent_status()
+    assert status["task_jobs"] == {}
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_uses_project_repo(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    from app.core import db
+
+    project = client.post("/api/projects", json={"name": "仓库项目"}).json()
+    db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
+    created = client.post(
+        "/api/tasks",
+        json={"title": "修首页", "project_id": project["id"]},
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+    api, _calls = _api()
+    prepared = api.prepare_task(task_id)
+    assert prepared["ok"] is True
+    assert prepared["need_workdir"] is False
+    started = api.dispatch_task(task_id, "fake")
+    assert started["ok"] is True
+    snap = _wait_job()
+    assert snap["status"] == STATUS_SUCCEEDED
+    assert snap["task_id"] == task_id
+    prompt, cwd = fake.runs[0]
+    assert "修首页" in prompt
+    assert cwd == str(tmp_path.resolve())
+    status = api.agent_status()
+    assert status["task_jobs"][str(task_id)]["result"]
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_keeps_previous_task_job_after_next_dispatch(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness(result="第一件完成")
+    set_harnesses_for_tests([fake])
+    from app.core import db
+
+    project = client.post("/api/projects", json={"name": "仓库项目"}).json()
+    db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
+    first = client.post(
+        "/api/tasks",
+        json={"title": "任务A", "project_id": project["id"]},
+    ).json()
+    second = client.post(
+        "/api/tasks",
+        json={"title": "任务B", "project_id": project["id"]},
+    ).json()
+    api, _calls = _api()
+    assert api.dispatch_task(first["id"], "fake")["ok"] is True
+    _wait_job()
+    fake.result = "第二件完成"
+    assert api.dispatch_task(second["id"], "fake")["ok"] is True
+    _wait_job()
+    status = api.agent_status()
+    assert status["task_jobs"][str(first["id"])]["result"] == "第一件完成"
+    assert status["task_jobs"][str(second["id"])]["result"] == "第二件完成"
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_without_repo_asks_for_folder(client) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    created = client.post("/api/tasks", json={"title": "无仓库任务"})
+    task_id = created.json()["id"]
+    api, _calls = _api()
+    prepared = api.prepare_task(task_id)
+    assert prepared["need_workdir"] is True
+    missing = api.dispatch_task(task_id, "fake")
+    assert missing["need_workdir"] is True
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def _task_with_repo(client, tmp_path, title: str, detail: str = "") -> int:
+    """创建带本地仓库路径的任务，返回任务 id。"""
+    from app.core import db
+
+    project = client.post("/api/projects", json={"name": "仓库项目"}).json()
+    db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
+    payload = {"title": title, "project_id": project["id"]}
+    if detail:
+        payload["detail"] = detail
+    created = client.post("/api/tasks", json=payload)
+    assert created.status_code == 201
+    return int(created.json()["id"])
+
+
+def test_card_task_prompt_includes_detail(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    note = "准备把inkbot的知识库更新然后准备上线"
+    task_id = _task_with_repo(client, tmp_path, "inkbot上线", note)
+    api, _calls = _api()
+    prepared = api.prepare_task(task_id)
+    assert prepared["ok"] is True
+    assert "任务：inkbot上线" in prepared["prompt"]
+    assert f"备注：{note}" in prepared["prompt"]
+    assert "请在当前工作目录完成这件事" not in prepared["prompt"]
+    started = api.dispatch_task(task_id, "fake")
+    assert started["ok"] is True
+    _wait_job()
+    prompt, _cwd = fake.runs[0]
+    assert "任务：inkbot上线" in prompt
+    assert f"备注：{note}" in prompt
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_uses_edited_prompt(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    task_id = _task_with_repo(client, tmp_path, "原始标题", "原始备注")
+    api, _calls = _api()
+    started = api.dispatch_task(task_id, "fake", str(tmp_path), "改过的提示词")
+    assert started["ok"] is True
+    snap = _wait_job()
+    assert snap["task_id"] == task_id
+    prompt, _cwd = fake.runs[0]
+    assert "改过的提示词" in prompt
+    assert "原始标题" not in prompt
+    assert "原始备注" not in prompt
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_rejects_blank_or_long_prompt(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    task_id = _task_with_repo(client, tmp_path, "校验任务")
+    api, _calls = _api()
+    blank = api.dispatch_task(task_id, "fake", str(tmp_path), "   ")
+    assert blank["ok"] is False
+    assert blank["detail"] == "请输入要交给 Agent 的内容"
+    too_long = api.dispatch_task(task_id, "fake", str(tmp_path), "x" * 4001)
+    assert too_long["ok"] is False
+    assert too_long["detail"] == "内容过长"
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)

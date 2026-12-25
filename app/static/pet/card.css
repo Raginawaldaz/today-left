@@ -10,6 +10,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -31,6 +33,15 @@ body {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   background: #fff7e8;
+}
+
+.drag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: grab;
 }
 
 .sheep {
@@ -68,29 +79,6 @@ body {
   color: var(--muted);
 }
 
-.quick {
-  display: flex;
-  gap: 8px;
-  padding: 10px 12px 0;
-}
-
-.quick input {
-  flex: 1;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 8px 10px;
-  font: inherit;
-}
-
-.quick button {
-  border: 0;
-  background: var(--accent);
-  color: #fffaf6;
-  border-radius: 10px;
-  padding: 0 12px;
-  cursor: pointer;
-}
-
 .groups {
   flex: 1;
   overflow: auto;
@@ -105,12 +93,21 @@ body {
   color: var(--muted);
 }
 
+.task-block {
+  border-bottom: 1px solid #f0e8dc;
+}
+
 .task {
   display: flex;
   gap: 8px;
   align-items: flex-start;
   padding: 6px 0;
-  border-bottom: 1px solid #f0e8dc;
+}
+
+.task span {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .task.done span {
@@ -118,8 +115,221 @@ body {
   text-decoration: line-through;
 }
 
+.task-send {
+  height: 24px;
+  font-size: 12px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--accent);
+  color: #fffaf6;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
 .empty {
   color: var(--muted);
   text-align: center;
   padding: 28px 8px;
+}
+
+.status {
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
+  background: #fffaf3;
+}
+
+.task-block .status {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.status-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.status-collapse {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 0;
+}
+
+.status.collapsed pre,
+.status.collapsed .status-actions {
+  display: none;
+}
+
+.status-head p {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.status pre {
+  margin: 6px 0 0;
+  max-height: 72px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+}
+
+.status.expanded pre {
+  max-height: 180px;
+}
+
+.status-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.confirm {
+  margin: 0 12px 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.confirm p {
+  margin: 0 0 8px;
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.confirm-prompt-label {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.confirm textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  max-height: 160px;
+  margin: 0 0 8px;
+  resize: vertical;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.45;
+  background: #fff;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.run-slot:empty {
+  display: none;
+}
+
+#confirm-run-slot {
+  margin: 0 0 8px;
+}
+
+#confirm-run-slot .composer-bar:first-child {
+  margin-top: 0;
+}
+
+.composer {
+  border-top: 1px solid var(--line);
+  padding: 10px 12px 12px;
+  background: #fffaf3;
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: 168px;
+  resize: none;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.45;
+  background: #fff;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.agent-pick {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-pick select {
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 8px;
+  font: inherit;
+  background: #fff;
+}
+
+.composer-bar .agent-pick[hidden],
+#run-picks[hidden] {
+  display: none;
+}
+
+.composer-actions {
+  justify-content: flex-end;
+}
+
+.composer-bar button, .confirm-actions button {
+  border: 0;
+  background: var(--accent);
+  color: #fffaf6;
+  border-radius: 10px;
+  height: 32px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.composer-bar button:disabled, .task-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.agent-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agent-hint:empty {
+  display: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
 }

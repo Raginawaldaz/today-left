@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app import db
-from app.schemas import ProjectCreate, ProjectOut, ProjectUpdate
+from app.core import db
+from app.core.schemas import ProjectCreate, ProjectOut, ProjectUpdate
 from app.services.git_reader import validate_git_repo
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])

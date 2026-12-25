@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.db import connect, load_git_author_settings, save_git_author_settings
+from app.core.db import connect, load_git_author_settings, save_git_author_settings
 
 DEFAULTS = {
     "llm_base_url": "",

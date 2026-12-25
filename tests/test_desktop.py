@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.desktop import (
+from app.core.desktop import (
     APP_USER_MODEL_ID,
     DesktopApi,
     deliver_due_reminder,
@@ -13,7 +13,7 @@ from app.desktop import (
     set_windows_app_user_model_id,
     write_weekly_report_file,
 )
-from app.paths import is_frozen, static_dir
+from app.core.paths import is_frozen, static_dir
 
 SAFE_NAME = "weekly-report-2026-12-21_2026-12-27.txt"
 REPORT_TEXT = "本周完成事项"
@@ -43,9 +43,9 @@ def test_set_windows_app_user_model_id_skips_other_platforms(
         called["set"] = True
         return 0
 
-    monkeypatch.setattr("app.desktop.sys.platform", "linux")
+    monkeypatch.setattr("app.core.desktop.sys.platform", "linux")
     monkeypatch.setattr(
-        "app.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
+        "app.core.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
         boom,
         raising=False,
     )
@@ -62,9 +62,9 @@ def test_set_windows_app_user_model_id_sets_today_left(
         called["id"] = app_id
         return 0
 
-    monkeypatch.setattr("app.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.core.desktop.sys.platform", "win32")
     monkeypatch.setattr(
-        "app.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
+        "app.core.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
         fake_set,
     )
     set_windows_app_user_model_id()
@@ -77,9 +77,9 @@ def test_set_windows_app_user_model_id_logs_failure(
     def fake_set(_app_id: str) -> int:
         return 1
 
-    monkeypatch.setattr("app.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.core.desktop.sys.platform", "win32")
     monkeypatch.setattr(
-        "app.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
+        "app.core.desktop.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID",
         fake_set,
     )
     set_windows_app_user_model_id()
@@ -126,26 +126,26 @@ def test_write_weekly_report_file_missing_directory(tmp_path: Path):
 
 
 def test_export_weekly_report_writes_selected_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.desktop._choose_export_directory", lambda: str(tmp_path))
+    monkeypatch.setattr("app.core.desktop._choose_export_directory", lambda: str(tmp_path))
     result = DesktopApi().export_weekly_report(SAFE_NAME, REPORT_TEXT)
     assert result["ok"] is True
     assert Path(str(result["path"])).read_text(encoding="utf-8") == REPORT_TEXT
 
 
 def test_export_weekly_report_cancelled(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.desktop._choose_export_directory", lambda: None)
+    monkeypatch.setattr("app.core.desktop._choose_export_directory", lambda: None)
     result = DesktopApi().export_weekly_report(SAFE_NAME, REPORT_TEXT)
     assert result == {"ok": False, "cancelled": True}
 
 
 def test_choose_git_repo_directory_returns_path(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.desktop._choose_directory", lambda: r"D:\repos\demo")
+    monkeypatch.setattr("app.core.desktop._choose_directory", lambda: r"D:\repos\demo")
     result = DesktopApi().choose_git_repo_directory()
     assert result == {"ok": True, "path": r"D:\repos\demo"}
 
 
 def test_choose_git_repo_directory_cancelled(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.desktop._choose_directory", lambda: None)
+    monkeypatch.setattr("app.core.desktop._choose_directory", lambda: None)
     result = DesktopApi().choose_git_repo_directory()
     assert result == {"ok": False, "cancelled": True}
 
@@ -154,7 +154,7 @@ def test_choose_git_repo_directory_failed(monkeypatch: pytest.MonkeyPatch):
     def boom() -> str:
         raise RuntimeError("dialog failed")
 
-    monkeypatch.setattr("app.desktop._choose_directory", boom)
+    monkeypatch.setattr("app.core.desktop._choose_directory", boom)
     result = DesktopApi().choose_git_repo_directory()
     assert result == {"ok": False}
 
@@ -218,7 +218,7 @@ def test_export_weekly_report_rejects_unsafe_name(monkeypatch: pytest.MonkeyPatc
         called["dialog"] = True
         return "unused"
 
-    monkeypatch.setattr("app.desktop._choose_export_directory", boom)
+    monkeypatch.setattr("app.core.desktop._choose_export_directory", boom)
     result = DesktopApi().export_weekly_report("../evil.txt", REPORT_TEXT)
     assert result == {"ok": False}
     assert called["dialog"] is False
@@ -239,8 +239,8 @@ class FakeSpeakPet:
 def test_deliver_due_reminder_speaks_when_pet_visible(monkeypatch: pytest.MonkeyPatch) -> None:
     pet = FakeSpeakPet(True)
     popped: list[str] = []
-    monkeypatch.setattr("app.desktop.time.sleep", lambda _seconds: None)
-    monkeypatch.setattr("app.desktop.show_due_popup", lambda text: popped.append(text))
+    monkeypatch.setattr("app.core.desktop.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("app.core.desktop.show_due_popup", lambda text: popped.append(text))
     deliver_due_reminder("写周报还有1小时，记得做", pet)
     assert pet.spoken == ["写周报还有1小时，记得做"]
     assert popped == []
@@ -249,7 +249,7 @@ def test_deliver_due_reminder_speaks_when_pet_visible(monkeypatch: pytest.Monkey
 def test_deliver_due_reminder_pops_when_pet_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     pet = FakeSpeakPet(False)
     popped: list[str] = []
-    monkeypatch.setattr("app.desktop.show_due_popup", lambda text: popped.append(text))
+    monkeypatch.setattr("app.core.desktop.show_due_popup", lambda text: popped.append(text))
     deliver_due_reminder("写周报还有半小时，记得做", pet)
     assert pet.spoken == []
     assert popped == ["写周报还有半小时，记得做"]

@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from dataclasses import dataclass, field
 
-from app.crypto import wipe_bytes
+from app.core.crypto import wipe_bytes
 
 SESSION_COOKIE = "today_left_session"
 

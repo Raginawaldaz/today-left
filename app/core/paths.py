@@ -33,7 +33,7 @@ def resource_dir() -> Path:
     """返回静态资源所在目录。"""
     if is_frozen():
         return Path(getattr(sys, "_MEIPASS"))
-    return Path(__file__).resolve().parent
+    return Path(__file__).resolve().parent.parent
 
 
 def static_dir() -> Path:
@@ -48,7 +48,7 @@ def icon_path() -> Path:
 
 def project_root() -> Path:
     """返回源码项目根目录。"""
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parent.parent.parent
 
 
 def app_dir() -> Path:

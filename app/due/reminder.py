@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
 
-from app import db
-from app.session import is_logged_in
+from app.core import db
+from app.core.session import is_logged_in
 
 SLOT_HOUR = 60
 SLOT_HALF_HOUR = 30

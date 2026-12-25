@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app import db
-from app.schemas import TaskCreate, TaskOut, TaskStatus, TaskUpdate, TodayOut
+from app.core import db
+from app.core.schemas import TaskCreate, TaskOut, TaskStatus, TaskUpdate, TodayOut
 
 router = APIRouter(tags=["tasks"])
 

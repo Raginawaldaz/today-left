@@ -5,8 +5,8 @@ import sqlite3
 
 import pytest
 
-from app.crypto import CryptoError, decrypt_bytes
-from app.paths import accounts_path, vault_path
+from app.core.crypto import CryptoError, decrypt_bytes
+from app.core.paths import accounts_path, vault_path
 
 PASSWORD = "password1"
 OTHER_PASSWORD = "password2"
@@ -156,7 +156,7 @@ def test_login_keeps_registered_username_casing(raw_client):
 
 
 def _count_persist_session(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    from app import db
+    from app.core import db
 
     calls: list[int] = []
     real_persist = db.persist_session
@@ -208,8 +208,8 @@ def test_begin_session_logs_out_when_username_save_fails(
     def boom(_username: str) -> None:
         raise sqlite3.Error("boom")
 
-    monkeypatch.setattr("app.db.load_account_username", empty_username)
-    monkeypatch.setattr("app.db.save_account_username", boom)
+    monkeypatch.setattr("app.core.db.load_account_username", empty_username)
+    monkeypatch.setattr("app.core.db.save_account_username", boom)
     with pytest.raises(sqlite3.Error):
         raw_client.post(
             "/api/auth/login",

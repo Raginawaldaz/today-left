@@ -8,7 +8,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from app.logging_setup import get_logger
+from app.core.logging_setup import get_logger
 
 MACOS_PLATFORM = "darwin"
 BRIDGE_DIR_NAME = ".today-left"

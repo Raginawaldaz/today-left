@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.pet_service import PetAccessError, pet_snapshot, quick_add, set_done
+from app.pet.service import PetAccessError, pet_snapshot, quick_add, set_done
 
 router = APIRouter(prefix="/api/pet", tags=["pet"])
 

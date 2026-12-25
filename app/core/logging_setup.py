@@ -7,11 +7,12 @@ import re
 import sys
 from logging.handlers import RotatingFileHandler
 
-from app.paths import log_path
+from app.core.paths import log_path
 
 LOG_MAX_BYTES = 1 * 1024 * 1024
 LOG_BACKUP_COUNT = 1
 LOGGER_NAME = "today_left"
+APP_DIR_LABEL = "app"
 HOST_TLD_MIN_LEN = 2
 HOST_TLD_MAX_LEN = 24
 HOST_MULTI_LABEL_MIN = 3
@@ -130,6 +131,9 @@ def _looks_like_host(token: str) -> bool:
     if not suffix.isalpha():
         return False
     if not (HOST_TLD_MIN_LEN <= len(suffix) <= HOST_TLD_MAX_LEN):
+        return False
+    # 子目录后的模块路径是 app.core.main 这种三段标识，不能按多段主机名抹掉。
+    if labels[0].lower() == APP_DIR_LABEL and suffix not in _HOST_TLDS:
         return False
     if len(labels) >= HOST_MULTI_LABEL_MIN:
         return True

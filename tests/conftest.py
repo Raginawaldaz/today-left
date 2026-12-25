@@ -6,7 +6,7 @@ import tempfile
 import pytest
 from fastapi.testclient import TestClient
 
-# 收集用例时可能先导入 app.main，避免碰到项目里的真实 data/
+# 收集用例时可能先导入 app.core.main，避免碰到项目里的真实 data/
 os.environ.setdefault(
     "TODAY_LEFT_DATA",
     tempfile.mkdtemp(prefix="today-left-test-"),
@@ -19,7 +19,7 @@ TEST_PASSWORD = "password1"
 @pytest.fixture
 def raw_client(tmp_path, monkeypatch):
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
-    from app.main import create_app
+    from app.core.main import create_app
 
     app = create_app()
     with TestClient(app, base_url="http://127.0.0.1") as test_client:

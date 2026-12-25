@@ -10,8 +10,8 @@ This repository has two subsystems. Keep unrelated refactors scoped, but the des
 
 1. **Core desktop / FastAPI Encrypted App (`app/`, `tests/`, `run.py`)**
    - Local FastAPI + in-memory SQLite + AES-GCM encrypted vault + PyWebView desktop wrapper.
-   - Never break encryption invariants, `LocalGuardMiddleware`, or Windows path discovery (`app/paths.py`).
-   - Windows shows a sheep overlay from `app/pet_window.py` and `app/pet_desktop.py`. Pet data goes through `app/pet_service.py` into `app/db.py`. Do not write a plaintext task copy for the pet.
+   - Never break encryption invariants, `LocalGuardMiddleware`, or Windows path discovery (`app/core/paths.py`).
+   - Windows shows a sheep overlay from `app/pet/window.py` and `app/pet/desktop.py`. Pet data goes through `app/pet/service.py` into `app/core/db.py`. Do not write a plaintext task copy for the pet.
    - Run tests with: `pytest -q` (inside the project venv).
 
 2. **macOS Desktop Pet & Cross-Agent Skill (`macos-pet/`)**

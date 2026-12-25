@@ -5,15 +5,15 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from starlette.datastructures import UploadFile
 
-from app.pet_profile import (
+from app.pet.profile import (
     IMAGE_MAX_BYTES,
     profile_payload,
     reset_profile,
     save_image,
     save_name,
 )
-from app.pet_window import pet_enabled, pet_size, set_pet_enabled, set_pet_size
-from app.schemas import (
+from app.pet.window import pet_enabled, pet_size, set_pet_enabled, set_pet_size
+from app.core.schemas import (
     DesktopPrefsOut,
     DesktopPrefsUpdate,
     PetImageState,

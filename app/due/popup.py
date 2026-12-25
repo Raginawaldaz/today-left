@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
-from app.logging_setup import get_logger
+from app.core.logging_setup import get_logger
 
 WINDOWS_PLATFORM = "win32"
 POPUP_WIDTH = 420

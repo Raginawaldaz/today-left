@@ -8,10 +8,12 @@
 </head>
 <body>
   <header class="head">
-    <img id="card-avatar" class="sheep" src="/static/pet/sheep_menubar.png" alt="" />
-    <div class="titles">
-      <strong id="card-title">今天还差</strong>
-      <span id="card-sub">小羊看板</span>
+    <div class="drag pywebview-drag-region">
+      <img id="card-avatar" class="sheep" src="/static/pet/sheep_menubar.png" alt="" />
+      <div class="titles">
+        <strong id="card-title">今天还差</strong>
+        <span id="card-sub">小羊看板</span>
+      </div>
     </div>
     <button type="button" id="open-main" class="ghost">打开</button>
     <button type="button" id="close-card" class="ghost" aria-label="关闭">×</button>
@@ -19,12 +21,64 @@
 
   <p id="login-hint" class="hint" hidden>请先在主窗口登录，小羊才能看到你的清单。</p>
 
-  <form id="quick-form" class="quick" hidden>
-    <input id="quick-title" maxlength="200" placeholder="写下一件事" autocomplete="off" />
-    <button type="submit">记下</button>
-  </form>
-
   <div id="groups" class="groups"></div>
+
+  <section id="agent-status" class="status" hidden>
+    <div class="status-head">
+      <p id="agent-progress" class="status-progress">还没有在执行的任务。</p>
+      <button type="button" id="agent-cancel" class="ghost status-cancel" hidden>取消</button>
+      <button type="button" id="agent-collapse" class="ghost status-collapse" aria-label="收起运行状态">-</button>
+    </div>
+    <pre id="agent-result" class="status-result" hidden></pre>
+    <div class="status-actions">
+      <button type="button" id="agent-expand" class="ghost status-expand" hidden>展开结果</button>
+      <button type="button" id="agent-copy" class="ghost status-copy" hidden>复制结果</button>
+    </div>
+  </section>
+
+  <section id="agent-confirm" class="confirm" hidden>
+    <p id="confirm-text"></p>
+    <label class="confirm-prompt-label" for="confirm-prompt">提示词</label>
+    <textarea id="confirm-prompt" maxlength="4000" rows="4" placeholder="可在执行前改一下提示词"></textarea>
+    <div id="confirm-run-slot" class="run-slot"></div>
+    <div class="confirm-actions">
+      <button type="button" id="confirm-cancel" class="ghost">取消</button>
+      <button type="button" id="confirm-ok">确认执行</button>
+    </div>
+  </section>
+
+  <section id="composer" class="composer" hidden>
+    <textarea id="composer-text" maxlength="4000" rows="2" placeholder="写下一件事，或交代给 Agent"></textarea>
+    <div id="composer-run-slot" class="run-slot">
+      <div id="run-options">
+        <div class="composer-bar">
+          <label class="agent-pick">
+            <span class="sr-only">执行的 Agent</span>
+            <select id="harness-select"></select>
+          </label>
+          <label class="agent-pick" id="mode-pick" hidden>
+            <span class="sr-only">执行模式</span>
+            <select id="mode-select"></select>
+          </label>
+        </div>
+        <div class="composer-bar" id="run-picks" hidden>
+          <label class="agent-pick" id="model-pick" hidden>
+            <span class="sr-only">模型</span>
+            <select id="model-select"></select>
+          </label>
+          <label class="agent-pick" id="effort-pick" hidden>
+            <span class="sr-only">思考强度</span>
+            <select id="effort-select"></select>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="composer-bar composer-actions">
+      <button type="button" id="save-task">记下</button>
+      <button type="button" id="send-agent">交给它</button>
+    </div>
+    <p id="agent-hint" class="agent-hint"></p>
+  </section>
   <script src="/static/pet/card.js"></script>
 </body>
 </html>
