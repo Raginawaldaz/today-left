@@ -1,12 +1,51 @@
 import { api } from "./api.js";
 import { $, el, showToast } from "./ui.js";
-import { closeDrawer, openDrawer } from "./drawer.js";
+import { closeDrawer, drawerOpen, drawerTitle, openDrawer } from "./drawer.js";
+
+const SMART_TITLE = "智能录入";
 
 let abortController = null;
+let activeSmart = null;
 
-export async function openSmartDrawer(handlers) {
+window.addEventListener("today-left:drawer-closed", () => {
+  activeSmart = null;
+});
+
+function base64ToFile(image) {
+  const binary = atob(image.data || "");
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new File([bytes], image.name || "shot.png", { type: image.mime || "image/png" });
+}
+
+function fillSmart(target, incoming) {
+  const text = String((incoming && incoming.text) || "").trim();
+  if (text) {
+    target.text.value = target.text.value.trim() ? `${target.text.value}\n${text}` : text;
+  }
+  const images = (incoming && incoming.images) || [];
+  if (images.length) target.addFiles(images.map(base64ToFile));
+  for (const note of (incoming && incoming.notes) || []) showToast(note);
+  target.text.focus();
+}
+
+export function receiveSmartDrop(incoming) {
+  if (drawerOpen()) {
+    if (activeSmart && drawerTitle() === SMART_TITLE) {
+      fillSmart(activeSmart, incoming);
+      return Promise.resolve();
+    }
+    showToast("请先关闭当前面板");
+    return Promise.resolve();
+  }
+  return openSmartDrawer(null, incoming);
+}
+
+export async function openSmartDrawer(handlers, incoming = null) {
+  const openHandlers = handlers || window.__todayLeftHandlers;
   const status = await api.settings();
-  if (!status.llm_configured) {
+  const canExtract = Boolean(status.llm_configured);
+  if (!canExtract && !incoming) {
     openDrawer("智能录入", [
       el("p", { className: "muted", text: "还没有配置 LLM。你可以继续手动添加任务，或先到设置页填写接口信息。" }),
     ], [
@@ -17,7 +56,7 @@ export async function openSmartDrawer(handlers) {
         text: "去设置",
         onClick: () => {
           closeDrawer();
-          handlers.openSettings();
+          if (openHandlers) openHandlers.openSettings();
         },
       }),
     ]);
@@ -31,7 +70,12 @@ export async function openSmartDrawer(handlers) {
       : "粘贴需求、聊天记录或随手记下的事项。确认前可以再改。",
   });
   text.rows = 8;
-  const statusLine = el("p", { className: "muted", text: "识别结果会先变成草稿，不会立刻写入清单。" });
+  const statusLine = el("p", {
+    className: "muted",
+    text: canExtract
+      ? "识别结果会先变成草稿，不会立刻写入清单。"
+      : "还没有配置 LLM。拖入的内容已填入，配置后才能整理。",
+  });
   const draftBox = el("div", { className: "draft-box" });
   const shots = [];
   const preview = el("div", { className: "shot-preview" });
@@ -129,6 +173,10 @@ export async function openSmartDrawer(handlers) {
   document.addEventListener("paste", onPaste);
 
   async function runExtract() {
+    if (!canExtract) {
+      showToast("还没有配置 LLM");
+      return;
+    }
     if (!text.value.trim() && !shots.length) {
       showToast("请先输入文字或截图");
       return;
@@ -149,7 +197,7 @@ export async function openSmartDrawer(handlers) {
         draft = await api.extract({ text: text.value }, abortController.signal);
       }
       statusLine.textContent = "请检查草稿，确认后再保存。";
-      renderDraft(draftBox, draft, handlers);
+      renderDraft(draftBox, draft, openHandlers);
     } catch (error) {
       if (error.name === "AbortError") statusLine.textContent = "已取消。原文和截图还在，可以再试。";
       else statusLine.textContent = error.message || "识别失败，原文还在。";
@@ -160,13 +208,25 @@ export async function openSmartDrawer(handlers) {
     }
   }
 
-  openDrawer("智能录入", [
+  if (!canExtract) submit.disabled = true;
+  const settingsButton = el("button", {
+    className: "btn btn-ghost",
+    type: "button",
+    text: "去设置",
+    onClick: () => {
+      closeDrawer();
+      if (openHandlers) openHandlers.openSettings();
+    },
+  });
+  openDrawer(SMART_TITLE, [
     el("div", { className: "field" }, [el("label", { text: "输入内容" }), text]),
     drop,
     statusLine,
     draftBox,
-  ], [cancel, submit]);
-  text.focus();
+  ], canExtract ? [cancel, submit] : [settingsButton, submit]);
+  activeSmart = { text, addFiles };
+  if (incoming) fillSmart(activeSmart, incoming);
+  else text.focus();
 }
 
 async function renderDraft(box, draft, handlers) {

@@ -58,38 +58,39 @@ def popup_origin(
     return min(max(x, left), max_x), min(max(y, top), max_y)
 
 
-def show_due_card(message: str) -> None:
-    """显示截止提醒卡片，直到用户关闭。"""
+def show_due_card(message: str, title: str = POPUP_TITLE) -> None:
+    """显示提醒卡片，直到用户关闭。"""
     if sys.platform != WINDOWS_PLATFORM:
         return
     text = str(message or "").strip()
     if not text:
         return
+    heading = str(title or "").strip() or POPUP_TITLE
     try:
-        _show_due_card_winforms(text)
+        _show_due_card_winforms(text, heading)
     except Exception:
         get_logger().exception("due_popup_show_failed")
 
 
-def _show_due_card_winforms(message: str) -> None:
+def _show_due_card_winforms(message: str, title: str) -> None:
     winforms, drawing = _load_winforms()
-    form = _build_card(winforms, drawing, message)
+    form = _build_card(winforms, drawing, message, title)
     try:
         form.ShowDialog()
     finally:
         form.Dispose()
 
 
-def _build_card(winforms: Any, drawing: Any, message: str) -> Any:
-    form = _create_form(winforms, drawing)
-    _add_card_controls(winforms, drawing, form, message)
+def _build_card(winforms: Any, drawing: Any, message: str, title: str) -> Any:
+    form = _create_form(winforms, drawing, title)
+    _add_card_controls(winforms, drawing, form, message, title)
     form.Paint += lambda _sender, event: _paint_border(drawing, event)
     return form
 
 
-def _create_form(winforms: Any, drawing: Any) -> Any:
+def _create_form(winforms: Any, drawing: Any, title: str) -> Any:
     form = winforms.Form()
-    form.Text = POPUP_TITLE
+    form.Text = title
     form.FormBorderStyle = getattr(winforms.FormBorderStyle, "None")
     form.StartPosition = winforms.FormStartPosition.Manual
     form.ShowInTaskbar = False
@@ -104,17 +105,17 @@ def _create_form(winforms: Any, drawing: Any) -> Any:
 
 
 def _add_card_controls(
-    winforms: Any, drawing: Any, form: Any, message: str
+    winforms: Any, drawing: Any, form: Any, message: str, title: str
 ) -> None:
-    form.Controls.Add(_title_label(winforms, drawing, form))
+    form.Controls.Add(_title_label(winforms, drawing, form, title))
     form.Controls.Add(_close_button(winforms, drawing, form))
     form.Controls.Add(_body_label(winforms, drawing, form, message))
     form.Controls.Add(_ok_button(winforms, drawing, form))
 
 
-def _title_label(winforms: Any, drawing: Any, form: Any) -> Any:
+def _title_label(winforms: Any, drawing: Any, form: Any, heading: str) -> Any:
     title = winforms.Label()
-    title.Text = POPUP_TITLE
+    title.Text = heading
     title.AutoSize = False
     title.Left = PAD_X
     title.Top = TITLE_TOP

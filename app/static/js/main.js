@@ -5,7 +5,7 @@ import { loadToday, quickAdd, removeTask, toggleTask } from "./today.js";
 import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage } from "./projects.js";
 import { closeDrawer } from "./drawer.js";
 import { renderSettingsPage } from "./settings.js";
-import { openSmartDrawer } from "./smart.js";
+import { openSmartDrawer, receiveSmartDrop } from "./smart.js";
 import { renderWeeklyReportPage, resetWeeklyReportPage } from "./weekly.js";
 
 const state = {
@@ -161,6 +161,13 @@ function bind() {
   $("btn-new-project").addEventListener("click", () => openProjectEditor(null, handlers));
   $("btn-new-task").addEventListener("click", () => openTaskEditor(null, handlers));
   $("btn-smart").addEventListener("click", () => openSmartDrawer(handlers));
+  window.__todayLeftHandlers = handlers;
+  window.todayLeftReceiveDrop = (payload) => {
+    if (!state.loggedIn) return;
+    receiveSmartDrop(payload || {}).catch((error) => {
+      showToast(error.message || "无法打开智能录入");
+    });
+  };
   $("btn-logout").addEventListener("click", async () => {
     try {
       await api.logout();

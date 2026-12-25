@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import threading
 from typing import Any
 
 from app.agent.job import cancel_job
 from app.core.logging_setup import get_logger
+from app.core.session import is_logged_in
 from app.pet.card import PetCardApi
+from app.pet.drop import DropPayload, build_drop_payload
 from app.pet.service import pet_public_snapshot
 from app.pet.window import (
     WindowsPet,
@@ -22,6 +26,14 @@ CARD_WIDTH = 360
 CARD_HEIGHT = 680
 CARD_GAP = 8
 CARD_TITLE = "today-left-pet-card"
+DROP_LOGIN_HINT = "请先登录"
+DROP_PAGE_FAILED = "主窗口没有响应，请稍后再拖一次"
+
+
+def drop_script(payload: DropPayload) -> str:
+    """生成把拖入内容交给主窗口页面的脚本。"""
+    encoded = json.dumps(payload.to_dict(), ensure_ascii=False)
+    return f"window.todayLeftReceiveDrop && window.todayLeftReceiveDrop({encoded})"
 
 
 class PetDesktop:
@@ -89,12 +101,51 @@ class PetDesktop:
                 on_hide=self.hide_pet,
                 on_quit=self._quit,
                 load_snapshot=pet_public_snapshot,
+                on_drop=self.handle_drop,
             )
             pet.start()
             self._pet = pet
         except Exception:
             get_logger().exception("pet_start_failed")
             self._pet = None
+
+    def handle_drop(self, text: str, paths: list[str]) -> None:
+        """收到拖到小羊身上的内容后，在后台线程整理并交给主窗口。"""
+        worker = threading.Thread(
+            target=self._deliver_drop,
+            args=(str(text or ""), [str(item) for item in paths or []]),
+            name="today-left-pet-drop",
+            daemon=True,
+        )
+        worker.start()
+
+    def _deliver_drop(self, text: str, paths: list[str]) -> None:
+        try:
+            if not is_logged_in():
+                self._pet_say(DROP_LOGIN_HINT)
+                return
+            payload = build_drop_payload(text, paths)
+            for note in payload.notes:
+                self._pet_say(note)
+            if not payload.usable:
+                return
+            self.show_main()
+            if not self._run_main_script(drop_script(payload)):
+                self._pet_say(DROP_PAGE_FAILED)
+        except Exception:
+            get_logger().exception("pet_drop_deliver_failed")
+
+    def _run_main_script(self, script: str) -> bool:
+        runner = getattr(self._main_session, "run_script", None)
+        if not callable(runner):
+            return False
+        return bool(runner(script))
+
+    def _pet_say(self, text: str) -> None:
+        pet = self._pet
+        say = getattr(pet, "say", None)
+        if callable(say):
+            say(text)
 
     def choose_workdir(self) -> dict[str, Any]:
         """弹出系统目录选择框，供桌宠派发 Agent 使用。"""

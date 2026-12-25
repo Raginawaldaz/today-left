@@ -22,19 +22,13 @@ def main() -> None:
 
         from app.core.desktop import find_free_port
 
-        from app.pet.bridge import start_bridge, stop_bridge
-
         port = args.port or find_free_port()
-        start_bridge(port)
-        try:
-            uvicorn.run(
-                "app.core.main:app",
-                host="127.0.0.1",
-                port=port,
-                log_level="debug" if args.debug else "warning",
-            )
-        finally:
-            stop_bridge()
+        uvicorn.run(
+            "app.core.main:app",
+            host="127.0.0.1",
+            port=port,
+            log_level="debug" if args.debug else "warning",
+        )
         return
 
     from app.core.desktop import run_desktop

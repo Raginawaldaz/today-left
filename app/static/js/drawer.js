@@ -14,10 +14,20 @@ export function openDrawer(title, bodyNodes, actions = []) {
   backdrop.classList.remove("hidden");
 }
 
+export function drawerOpen() {
+  return !$("drawer").classList.contains("hidden");
+}
+
+export function drawerTitle() {
+  const heading = $("drawer").querySelector("h2");
+  return heading ? heading.textContent : "";
+}
+
 export function closeDrawer() {
   $("drawer").classList.add("hidden");
   $("drawer").setAttribute("aria-hidden", "true");
   $("drawer-backdrop").classList.add("hidden");
+  window.dispatchEvent(new Event("today-left:drawer-closed"));
 }
 
 export function field(label, input) {

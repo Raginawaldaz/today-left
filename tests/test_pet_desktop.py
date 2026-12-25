@@ -11,11 +11,19 @@ from app.pet.window import save_pet_state
 class FakeSession:
     """提供退出回调的假主窗口会话。"""
 
+    def __init__(self) -> None:
+        self.shown = 0
+        self.scripts: list[str] = []
+
     def quit_app(self) -> None:
         return None
 
     def show_window(self) -> None:
-        return None
+        self.shown += 1
+
+    def run_script(self, script: str) -> bool:
+        self.scripts.append(script)
+        return True
 
 
 class FakePet:
@@ -24,6 +32,7 @@ class FakePet:
     started = 0
     hidden = False
     recenter_calls = 0
+    spoken: list[str] = []
 
     def __init__(self, **_kwargs: object) -> None:
         self.is_hidden = FakePet.hidden
@@ -37,6 +46,10 @@ class FakePet:
     def recenter(self) -> bool:
         FakePet.recenter_calls += 1
         self.is_hidden = False
+        return True
+
+    def say(self, text: str) -> bool:
+        FakePet.spoken.append(text)
         return True
 
 
@@ -149,6 +162,50 @@ def test_pet_desktop_recenter_hides_card_and_moves_pet(tmp_path, monkeypatch) ->
         assert desktop._card_open is False
     finally:
         FakePet.hidden = False
+
+
+def _drop_desktop(tmp_path, monkeypatch) -> tuple[PetDesktop, FakeSession]:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    monkeypatch.setattr("app.pet.desktop.sys.platform", "win32")
+    monkeypatch.setattr("app.pet.desktop.WindowsPet", FakePet)
+    FakePet.hidden = False
+    FakePet.spoken = []
+    save_pet_state(hidden=False, x=None, y=None, enabled=True)
+    session = FakeSession()
+    desktop = PetDesktop(8000, session)
+    desktop.start()
+    return desktop, session
+
+
+def test_drop_requires_login(tmp_path, monkeypatch) -> None:
+    desktop, session = _drop_desktop(tmp_path, monkeypatch)
+    monkeypatch.setattr("app.pet.desktop.is_logged_in", lambda: False)
+    desktop._deliver_drop("明天交周报", [])
+    assert session.scripts == []
+    assert session.shown == 0
+    assert FakePet.spoken == ["请先登录"]
+
+
+def test_drop_text_opens_main_and_runs_script(tmp_path, monkeypatch) -> None:
+    desktop, session = _drop_desktop(tmp_path, monkeypatch)
+    monkeypatch.setattr("app.pet.desktop.is_logged_in", lambda: True)
+    desktop._deliver_drop("明天交周报", [])
+    assert session.shown == 1
+    assert len(session.scripts) == 1
+    assert "todayLeftReceiveDrop" in session.scripts[0]
+    assert "明天交周报" in session.scripts[0]
+    assert FakePet.spoken == []
+
+
+def test_drop_unsupported_file_only_speaks(tmp_path, monkeypatch) -> None:
+    desktop, session = _drop_desktop(tmp_path, monkeypatch)
+    monkeypatch.setattr("app.pet.desktop.is_logged_in", lambda: True)
+    other = tmp_path / "data.csv"
+    other.write_text("a,b", encoding="utf-8")
+    desktop._deliver_drop("", [str(other)])
+    assert session.scripts == []
+    assert session.shown == 0
+    assert any("只接收" in text for text in FakePet.spoken)
 
 
 def test_card_show_and_hide_skip_until_window_shown() -> None:
