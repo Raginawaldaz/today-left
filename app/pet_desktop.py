@@ -18,8 +18,8 @@ from app.pet_window import (
 )
 
 WINDOWS_PLATFORM = "win32"
-CARD_WIDTH = 320
-CARD_HEIGHT = 560
+CARD_WIDTH = 360
+CARD_HEIGHT = 600
 CARD_GAP = 8
 CARD_TITLE = "today-left-pet-card"
 
@@ -62,7 +62,8 @@ class PetDesktop:
             height=CARD_HEIGHT,
             hidden=True,
             frameless=True,
-            easy_drag=True,
+            easy_drag=False,
+            text_select=True,
             on_top=True,
             resizable=False,
             shadow=True,

@@ -260,11 +260,12 @@ def _default_pet_state() -> dict[str, Any]:
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
+        "agent_id": "",
     }
 
 
 def load_pet_state() -> dict[str, Any]:
-    """读取桌宠位置、显隐、启用、自主散步开关、大小和贴边探头；文件缺失或损坏时返回默认值。"""
+    """读取桌宠位置、显隐、启用、自主散步开关、大小、贴边探头和上次选的 Agent。"""
     path = pet_state_path()
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -284,6 +285,7 @@ def load_pet_state() -> dict[str, Any]:
         "stroll_enabled": True if stroll is None else bool(stroll),
         "size": normalize_pet_size(payload.get("size")),
         "peek_side": normalize_peek_side(payload.get("peek_side")),
+        "agent_id": normalize_agent_id(payload.get("agent_id")),
     }
 
 
@@ -296,8 +298,9 @@ def save_pet_state(
     stroll_enabled: bool | None = None,
     size: int | None = None,
     peek_side: object = PEEK_KEEP,
+    agent_id: object = PEEK_KEEP,
 ) -> None:
-    """把桌宠位置、显隐、启用、自主散步开关、大小和贴边探头写入 data/pet.json。"""
+    """把桌宠位置、显隐、启用、自主散步开关、大小、贴边探头和 Agent 选择写入 data/pet.json。"""
     current = load_pet_state()
     payload = {
         "hidden": bool(hidden),
@@ -310,6 +313,9 @@ def save_pet_state(
         "size": current["size"] if size is None else normalize_pet_size(size),
         "peek_side": (
             current["peek_side"] if peek_side is PEEK_KEEP else normalize_peek_side(peek_side)
+        ),
+        "agent_id": (
+            current["agent_id"] if agent_id is PEEK_KEEP else normalize_agent_id(agent_id)
         ),
     }
     path = pet_state_path()
@@ -337,6 +343,39 @@ def set_pet_enabled(enabled: bool) -> bool:
         size=int(state["size"]),
     )
     return pet_enabled()
+
+
+def normalize_agent_id(value: object) -> str:
+    """把保存的 Agent id 收成短字符串；非法值返回空串。"""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > 40:
+        return ""
+    if not all(ch.isalnum() or ch in {"-", "_"} for ch in text):
+        return ""
+    return text
+
+
+def pet_agent_id() -> str:
+    """上次在今日卡片选中的 Agent id。"""
+    return str(load_pet_state()["agent_id"])
+
+
+def set_pet_agent_id(agent_id: str) -> str:
+    """保存今日卡片选中的 Agent，并保留已有位置、显隐和开关。"""
+    state = load_pet_state()
+    save_pet_state(
+        hidden=bool(state["hidden"]),
+        x=state["x"],
+        y=state["y"],
+        enabled=bool(state["enabled"]),
+        stroll_enabled=bool(state["stroll_enabled"]),
+        size=int(state["size"]),
+        peek_side=state["peek_side"],
+        agent_id=agent_id,
+    )
+    return pet_agent_id()
 
 
 def pet_size() -> int:

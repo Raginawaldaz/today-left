@@ -35,6 +35,15 @@ body {
   background: #fff7e8;
 }
 
+.drag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: grab;
+}
+
 .sheep {
   width: 28px;
   height: 28px;
@@ -70,29 +79,6 @@ body {
   color: var(--muted);
 }
 
-.quick {
-  display: flex;
-  gap: 8px;
-  padding: 10px 12px 0;
-}
-
-.quick input {
-  flex: 1;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 8px 10px;
-  font: inherit;
-}
-
-.quick button, .confirm-actions button, .task-send {
-  border: 0;
-  background: var(--accent);
-  color: #fffaf6;
-  border-radius: 10px;
-  padding: 0 12px;
-  cursor: pointer;
-}
-
 .groups {
   flex: 1;
   overflow: auto;
@@ -118,6 +104,7 @@ body {
 .task span {
   flex: 1;
   min-width: 0;
+  word-break: break-word;
 }
 
 .task.done span {
@@ -129,6 +116,11 @@ body {
   height: 24px;
   font-size: 12px;
   padding: 0 8px;
+  border: 0;
+  background: var(--accent);
+  color: #fffaf6;
+  border-radius: 10px;
+  cursor: pointer;
 }
 
 .empty {
@@ -137,44 +129,47 @@ body {
   padding: 28px 8px;
 }
 
-.agent {
+.status {
   border-top: 1px solid var(--line);
-  padding: 8px 12px 12px;
+  padding: 8px 12px;
   background: #fffaf3;
 }
 
-.agent-head {
+.status-head {
   display: flex;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: 8px;
-  align-items: center;
 }
 
-.agent-head span, .agent-hint, .agent-status p {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.agent-hint, .agent-status p {
-  margin: 6px 0;
-}
-
-.harness-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.harness-row select {
+.status-head p {
   flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.status pre {
+  margin: 6px 0 0;
+  max-height: 72px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
   font: inherit;
 }
 
+.status.expanded pre {
+  max-height: 180px;
+}
+
+.status-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 .confirm {
-  margin-top: 8px;
+  margin: 0 12px 8px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -183,7 +178,10 @@ body {
 
 .confirm p {
   margin: 0 0 8px;
+  max-height: 120px;
+  overflow: auto;
   white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .confirm-actions {
@@ -192,10 +190,77 @@ body {
   gap: 8px;
 }
 
-.agent-status pre {
-  margin: 6px 0;
-  max-height: 88px;
+.composer {
+  border-top: 1px solid var(--line);
+  padding: 10px 12px 12px;
+  background: #fffaf3;
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  max-height: 168px;
+  resize: none;
   overflow: auto;
-  white-space: pre-wrap;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
   font: inherit;
+  line-height: 1.45;
+  background: #fff;
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.agent-pick {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-pick select {
+  width: 100%;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 8px;
+  font: inherit;
+  background: #fff;
+}
+
+.composer-bar button, .confirm-actions button {
+  border: 0;
+  background: var(--accent);
+  color: #fffaf6;
+  border-radius: 10px;
+  height: 32px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.composer-bar button:disabled, .task-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.agent-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
 }

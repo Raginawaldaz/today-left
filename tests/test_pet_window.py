@@ -20,6 +20,8 @@ from app.pet_window import (
     dock_origin,
     load_pet_state,
     normalize_peek_side,
+    pet_agent_id,
+    set_pet_agent_id,
     normalize_pet_size,
     peek_hit_alpha,
     peek_rotation,
@@ -124,6 +126,7 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
+        "agent_id": "",
     }
     raw = (tmp_path / "pet.json").read_text(encoding="utf-8")
     assert "title" not in raw
@@ -145,6 +148,7 @@ def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
+        "agent_id": "",
     }
 
 
@@ -161,6 +165,7 @@ def test_pet_state_keeps_enabled_when_saving_position(tmp_path, monkeypatch) -> 
         "stroll_enabled": True,
         "size": PET_SIZE_DEFAULT,
         "peek_side": None,
+        "agent_id": "",
     }
 
 
@@ -190,6 +195,15 @@ def test_pet_state_saves_and_keeps_peek_side(tmp_path, monkeypatch) -> None:
     assert load_pet_state()["peek_side"] is None
     (tmp_path / "pet.json").write_text('{"hidden": false, "peek_side": "up"}', encoding="utf-8")
     assert load_pet_state()["peek_side"] is None
+
+
+def test_pet_agent_id_roundtrip_and_survives_position_save(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    assert pet_agent_id() == ""
+    assert set_pet_agent_id("claude") == "claude"
+    save_pet_state(hidden=True, x=4, y=8)
+    assert pet_agent_id() == "claude"
+    assert set_pet_agent_id("not a valid id") == ""
 
 
 def test_pet_state_keeps_stroll_when_saving_position(tmp_path, monkeypatch) -> None:

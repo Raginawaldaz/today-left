@@ -8,8 +8,9 @@ from typing import Any
 
 from app import db
 from app.agent_job import cancel_job, job_snapshot, start_job
-from app.agent_registry import default_harness_id, list_harnesses
+from app.agent_registry import default_harness_id, get_harness, list_harnesses
 from app.pet_service import PetAccessError, _call_store
+from app.pet_window import pet_agent_id, set_pet_agent_id
 from app.session import is_logged_in
 
 PROMPT_LIMIT = 4000
@@ -40,6 +41,7 @@ def agent_status() -> dict[str, Any]:
         "logged_in": logged_in,
         "harnesses": harnesses,
         "default_harness_id": default_harness_id(),
+        "selected_harness_id": selected_harness_id(harnesses),
         "job": job_snapshot() if logged_in else _empty_job(),
     }
     if not logged_in:
@@ -82,7 +84,7 @@ def dispatch_task(task_id: int, harness_id: str = "", cwd: str = "") -> dict[str
         if not workdir:
             return {"ok": False, "need_workdir": True, "detail": NEED_WORKDIR}
         prompt = build_task_prompt(task)
-        chosen = str(harness_id or default_harness_id())
+        chosen = resolve_harness_id(harness_id)
         started = start_job(chosen, prompt, workdir)
         started["cwd"] = workdir
         return started
@@ -105,12 +107,46 @@ def dispatch_prompt(text: str, cwd: str, harness_id: str = "") -> dict[str, Any]
         if not workdir:
             return {"ok": False, "detail": INVALID_WORKDIR}
         prompt = f"{PROMPT_RULE}\n\n{clean}"
-        chosen = str(harness_id or default_harness_id())
+        chosen = resolve_harness_id(harness_id)
         started = start_job(chosen, prompt, workdir)
         started["cwd"] = workdir
         return started
 
     return _safe_store(load)
+
+
+def select_harness(harness_id: str) -> dict[str, Any]:
+    """记住今日卡片选中的 Agent。"""
+    wanted = str(harness_id or "").strip()
+    if get_harness(wanted) is None:
+        return {"ok": False, "detail": "没有这个 Agent"}
+    saved = set_pet_agent_id(wanted)
+    return {"ok": True, "selected_harness_id": saved}
+
+
+def selected_harness_id(harnesses: list[dict[str, Any]] | None = None) -> str:
+    """优先返回上次选中且仍可用的 Agent，否则回退到默认项。"""
+    items = harnesses
+    if items is None:
+        items = [
+            {
+                "id": item.harness_id,
+                "available": item.available,
+            }
+            for item in list_harnesses()
+        ]
+    saved = pet_agent_id()
+    if saved and any(item["id"] == saved and item["available"] for item in items):
+        return saved
+    return default_harness_id()
+
+
+def resolve_harness_id(harness_id: str) -> str:
+    """派发时使用指定 id；空值时用已保存或默认 Agent。"""
+    wanted = str(harness_id or "").strip()
+    if wanted:
+        return wanted
+    return selected_harness_id()
 
 
 def cancel_agent() -> dict[str, Any]:

@@ -9,10 +9,15 @@ const GROUPS = [
 const REFRESH_MS = 1500;
 const DEFAULT_AVATAR = "/static/pet/sheep_menubar.png";
 const DEFAULT_PET_NAME = "小羊";
+const COMPOSER_MIN_PX = 52;
+const COMPOSER_MAX_PX = 168;
 
 let profileRevision = -1;
 let pendingDispatch = null;
 let selectedHarnessId = "";
+let harnessSignature = "";
+let resultExpanded = false;
+let lastJobStatus = "";
 
 function api() {
   return window.pywebview && window.pywebview.api;
@@ -24,9 +29,12 @@ function $(id) {
 
 function setLoggedIn(loggedIn) {
   $("login-hint").hidden = loggedIn;
-  $("quick-form").hidden = !loggedIn;
-  $("agent-panel").hidden = !loggedIn;
-  if (!loggedIn) $("groups").replaceChildren();
+  $("composer").hidden = !loggedIn;
+  if (!loggedIn) {
+    $("groups").replaceChildren();
+    $("agent-status").hidden = true;
+    $("agent-confirm").hidden = true;
+  }
 }
 
 function applyProfile(profile) {
@@ -54,7 +62,7 @@ function renderBoard(board) {
   if (!hasAny) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "今天还是空的，在上方记一笔。";
+    empty.textContent = "今天还是空的，在下方记一笔。";
     root.append(empty);
     return;
   }
@@ -89,6 +97,7 @@ function taskRow(task) {
   send.type = "button";
   send.className = "task-send";
   send.textContent = "交给它";
+  send.disabled = !$("send-agent") || $("send-agent").disabled;
   send.addEventListener("click", () => beginTaskDispatch(task));
   row.append(box, title, send);
   return row;
@@ -96,42 +105,63 @@ function taskRow(task) {
 
 function currentHarnessId() {
   const select = $("harness-select");
-  if (select && !select.hidden && select.value) return select.value;
+  if (select && select.value) return select.value;
   return selectedHarnessId;
+}
+
+function harnessListSignature(harnesses) {
+  return harnesses
+    .map((item) => `${item.id}:${item.available ? 1 : 0}:${item.name}`)
+    .join("|");
+}
+
+function renderHarnessSelect(payload) {
+  const harnesses = payload.harnesses || [];
+  const available = harnesses.filter((item) => item.available);
+  const saved = payload.selected_harness_id || payload.default_harness_id || "";
+  if (!selectedHarnessId) selectedHarnessId = saved;
+  const selectedStillListed = harnesses.some((item) => item.id === selectedHarnessId);
+  if (!selectedStillListed) selectedHarnessId = saved || (available[0] && available[0].id) || "";
+  const current =
+    harnesses.find((item) => item.id === selectedHarnessId) || available[0] || harnesses[0];
+  const hint = $("agent-hint");
+  if (!available.length) {
+    hint.textContent = (current && current.install_hint) || "未检测到可用 Agent。";
+  } else if (current && !current.available) {
+    hint.textContent = current.install_hint || current.note || "";
+  } else {
+    hint.textContent = current ? current.note : "";
+  }
+  const select = $("harness-select");
+  const signature = harnessListSignature(harnesses);
+  if (signature !== harnessSignature) {
+    harnessSignature = signature;
+    select.replaceChildren();
+    for (const item of harnesses) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.available ? item.name : `${item.name}（未安装）`;
+      option.disabled = !item.available;
+      select.append(option);
+    }
+  }
+  if (current) select.value = current.available ? current.id : available[0] ? available[0].id : current.id;
+  if (select.value) selectedHarnessId = select.value;
+  $("send-agent").disabled = !available.length;
 }
 
 function renderAgentStatus(payload) {
   if (!payload) return;
-  const harnesses = payload.harnesses || [];
-  const available = harnesses.filter((item) => item.available);
-  selectedHarnessId = payload.default_harness_id || (available[0] && available[0].id) || "";
-  const current = harnesses.find((item) => item.id === currentHarnessId()) || available[0] || harnesses[0];
-  $("agent-name").textContent = current ? current.name : "未检测到";
-  const hint = $("agent-hint");
-  if (!available.length) {
-    hint.textContent = (harnesses[0] && harnesses[0].install_hint) || "未检测到可用 Agent。";
-  } else {
-    hint.textContent = current ? current.note : "";
-  }
-  const row = $("harness-row");
-  const select = $("harness-select");
-  if (available.length > 1) {
-    row.hidden = false;
-    select.replaceChildren();
-    for (const item of available) {
-      const option = document.createElement("option");
-      option.value = item.id;
-      option.textContent = item.name;
-      select.append(option);
-    }
-    select.value = currentHarnessId() || available[0].id;
-  } else {
-    row.hidden = true;
-  }
+  renderHarnessSelect(payload);
   const job = payload.job || {};
+  const panel = $("agent-status");
   const progress = $("agent-progress");
   const result = $("agent-result");
   const cancel = $("agent-cancel");
+  const expand = $("agent-expand");
+  const copy = $("agent-copy");
+  const busy = job.status === "running" || job.status === "succeeded" || job.status === "failed" || job.status === "cancelled";
+  panel.hidden = !busy && !job.result;
   if (job.status === "running") {
     progress.textContent = job.progress || "正在执行…";
   } else if (job.status === "succeeded") {
@@ -148,6 +178,15 @@ function renderAgentStatus(payload) {
     result.hidden = true;
     result.textContent = "";
   }
+  if (job.status !== lastJobStatus) {
+    resultExpanded = false;
+    lastJobStatus = job.status || "";
+  }
+  panel.classList.toggle("expanded", resultExpanded);
+  const hasResult = Boolean(job.result);
+  expand.hidden = !hasResult;
+  copy.hidden = !hasResult;
+  expand.textContent = resultExpanded ? "收起结果" : "展开结果";
   cancel.hidden = job.status !== "running";
 }
 
@@ -177,29 +216,42 @@ async function ensureWorkdir(cwd) {
   return picked.path || "";
 }
 
+function harnessName() {
+  const select = $("harness-select");
+  const option = select && select.selectedOptions[0];
+  return (option && option.textContent.replace("（未安装）", "")) || "Agent";
+}
+
 async function beginTaskDispatch(task) {
   const client = api();
   if (!client) return;
+  if ($("send-agent").disabled) {
+    $("agent-hint").textContent = "请先安装并选择一个可用的 Agent。";
+    return;
+  }
   const prepared = await client.prepare_task(task.id);
   if (!prepared || !prepared.ok) {
     $("agent-progress").textContent = (prepared && prepared.detail) || "无法派发";
+    $("agent-status").hidden = false;
     return;
   }
   const cwd = await ensureWorkdir(prepared.cwd);
   if (!cwd) return;
-  const harnessName = $("agent-name").textContent || "Agent";
   showConfirm(
-    `将以当前用户权限启动 ${harnessName}，在以下目录执行，并可能改文件、跑命令：\n${cwd}\n任务：${task.title}`,
+    `将以当前用户权限启动 ${harnessName()}，在以下目录执行，并可能改文件、跑命令：\n${cwd}\n任务：${task.title}`,
     { kind: "task", taskId: task.id, cwd, harnessId: currentHarnessId() },
   );
 }
 
 async function beginPromptDispatch(text) {
+  if ($("send-agent").disabled) {
+    $("agent-hint").textContent = "请先安装并选择一个可用的 Agent。";
+    return;
+  }
   const cwd = await ensureWorkdir("");
   if (!cwd) return;
-  const harnessName = $("agent-name").textContent || "Agent";
   showConfirm(
-    `将以当前用户权限启动 ${harnessName}，在以下目录执行，并可能改文件、跑命令：\n${cwd}\n内容：${text}`,
+    `将以当前用户权限启动 ${harnessName()}，在以下目录执行，并可能改文件、跑命令：\n${cwd}\n内容：${text}`,
     { kind: "prompt", text, cwd, harnessId: currentHarnessId() },
   );
 }
@@ -217,10 +269,47 @@ async function confirmDispatch() {
   }
   if (!result || !result.ok) {
     $("agent-progress").textContent = (result && result.detail) || "派发失败";
+    $("agent-status").hidden = false;
   } else if (pending.kind === "prompt") {
-    $("agent-prompt").value = "";
+    $("composer-text").value = "";
+    resizeComposer();
   }
   await refreshAgent();
+}
+
+async function saveTask() {
+  const input = $("composer-text");
+  const title = input.value.trim();
+  const client = api();
+  if (!title || !client) return;
+  const result = await client.quick_add(title);
+  if (result && result.ok) {
+    input.value = "";
+    resizeComposer();
+  } else if (result && result.detail) {
+    $("agent-hint").textContent = result.detail;
+  }
+  await refresh();
+}
+
+function resizeComposer() {
+  const input = $("composer-text");
+  input.style.height = "auto";
+  const next = Math.min(COMPOSER_MAX_PX, Math.max(COMPOSER_MIN_PX, input.scrollHeight));
+  input.style.height = `${next}px`;
+}
+
+function composerKeydown(event) {
+  if (event.isComposing || event.keyCode === 229) return;
+  if (event.key !== "Enter") return;
+  if (event.shiftKey) return;
+  event.preventDefault();
+  if (event.ctrlKey || event.metaKey) {
+    const text = $("composer-text").value.trim();
+    if (text) beginPromptDispatch(text);
+    return;
+  }
+  saveTask();
 }
 
 async function refresh() {
@@ -235,8 +324,8 @@ async function refresh() {
     return;
   }
   setLoggedIn(true);
-  renderBoard(board);
   await refreshAgent();
+  renderBoard(board);
 }
 
 function bindUi() {
@@ -248,23 +337,15 @@ function bindUi() {
     const client = api();
     if (client) client.close_card();
   });
-  $("quick-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const input = $("quick-title");
-    const title = input.value.trim();
-    const client = api();
-    if (!title || !client) return;
-    const result = await client.quick_add(title);
-    if (result && result.ok) input.value = "";
-    await refresh();
+  $("save-task").addEventListener("click", () => {
+    saveTask();
   });
-  $("agent-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const input = $("agent-prompt");
-    const text = input.value.trim();
-    if (!text) return;
-    await beginPromptDispatch(text);
+  $("send-agent").addEventListener("click", () => {
+    const text = $("composer-text").value.trim();
+    if (text) beginPromptDispatch(text);
   });
+  $("composer-text").addEventListener("input", resizeComposer);
+  $("composer-text").addEventListener("keydown", composerKeydown);
   $("confirm-cancel").addEventListener("click", hideConfirm);
   $("confirm-ok").addEventListener("click", () => {
     confirmDispatch();
@@ -275,9 +356,33 @@ function bindUi() {
     await client.cancel_agent();
     await refreshAgent();
   });
-  $("harness-select").addEventListener("change", (event) => {
-    selectedHarnessId = event.target.value;
+  $("agent-expand").addEventListener("click", () => {
+    resultExpanded = !resultExpanded;
+    $("agent-status").classList.toggle("expanded", resultExpanded);
+    $("agent-expand").textContent = resultExpanded ? "收起结果" : "展开结果";
   });
+  $("agent-copy").addEventListener("click", async () => {
+    const text = $("agent-result").textContent || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      $("agent-copy").textContent = "已复制";
+      setTimeout(() => {
+        $("agent-copy").textContent = "复制结果";
+      }, 1200);
+    } catch (_err) {
+      $("agent-copy").textContent = "复制失败";
+    }
+  });
+  $("harness-select").addEventListener("change", async (event) => {
+    selectedHarnessId = event.target.value;
+    const client = api();
+    if (client && typeof client.select_agent === "function") {
+      await client.select_agent(selectedHarnessId);
+    }
+    await refreshAgent();
+  });
+  resizeComposer();
 }
 
 window.addEventListener("pywebviewready", () => {

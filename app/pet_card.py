@@ -11,6 +11,7 @@ from app.agent_dispatch import (
     dispatch_prompt,
     dispatch_task,
     prepare_task,
+    select_harness,
 )
 from app.pet_profile import card_profile
 from app.pet_service import PetAccessError, pet_public_snapshot, quick_add, set_done
@@ -77,6 +78,10 @@ class PetCardApi:
     def agent_status(self) -> dict[str, Any]:
         """返回可用 Agent 与当前执行状态。"""
         return agent_status()
+
+    def select_agent(self, harness_id: str) -> dict[str, Any]:
+        """记住今日卡片选中的 Agent。"""
+        return select_harness(str(harness_id or ""))
 
     def prepare_task(self, task_id: int) -> dict[str, Any]:
         """解析任务默认工作目录。"""

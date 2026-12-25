@@ -83,6 +83,19 @@ def _wait_job(timeout: float = 2.0) -> dict:
     raise AssertionError("任务未在时限内结束")
 
 
+def test_card_select_agent_is_remembered(client, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness(harness_id="fake"), FakeHarness(harness_id="other")])
+    api, _calls = _api()
+    saved = api.select_agent("other")
+    assert saved["ok"] is True
+    status = api.agent_status()
+    assert status["selected_harness_id"] == "other"
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
 def test_card_dispatch_requires_login(raw_client) -> None:
     reset_job_runner_for_tests()
     set_harnesses_for_tests([FakeHarness()])

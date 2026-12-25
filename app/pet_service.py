@@ -118,11 +118,27 @@ def set_done(task_id: int, done: bool) -> dict[str, Any]:
     return _call_store(write)
 
 
+TITLE_MAX = 200
+DETAIL_MAX = 4000
+
+
+def split_quick_text(text: str) -> tuple[str, str]:
+    """把快速输入拆成标题和详情。单行且不超过 200 字时详情为空。"""
+    clean = str(text or "").strip()
+    if not clean:
+        return "", ""
+    first = clean.splitlines()[0].strip() or clean[:TITLE_MAX]
+    if "\n" not in clean and "\r" not in clean and len(clean) <= TITLE_MAX:
+        return clean, ""
+    return first[:TITLE_MAX], clean[:DETAIL_MAX]
+
+
 def quick_add(title: str, due_date: str | None = None) -> dict[str, Any]:
-    """按标题快速新增一条待办。截止日期缺省为今天。"""
+    """按标题快速新增一条待办。多行或超长内容写入详情。截止日期缺省为今天。"""
     due_text = due_date if due_date else date.today().isoformat()
+    heading, detail = split_quick_text(title)
     try:
-        payload = TaskCreate(title=title, due_date=due_text)
+        payload = TaskCreate(title=heading, detail=detail, due_date=due_text)
     except ValidationError as exc:
         raise PetAccessError("任务标题无效") from exc
 

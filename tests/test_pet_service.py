@@ -78,6 +78,16 @@ def test_quick_add_rejects_blank_title(client) -> None:
         pet_service.quick_add("   ")
 
 
+def test_quick_add_keeps_long_and_multiline_text(client) -> None:
+    long_line = "测" * 210
+    created = pet_service.quick_add(long_line)
+    assert created["title"] == "测" * 200
+    assert created["detail"] == long_line
+    multi = pet_service.quick_add("先写标题\n再写补充说明")
+    assert multi["title"] == "先写标题"
+    assert multi["detail"] == "先写标题\n再写补充说明"
+
+
 def test_logout_race_returns_logged_out(client) -> None:
     client.post("/api/tasks", json={"title": "还在库里"})
     logout_session()

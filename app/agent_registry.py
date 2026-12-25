@@ -1,8 +1,11 @@
-"""已接入的 Agent harness 注册表。本轮只注册 WorkBuddy。"""
+"""已接入的 Agent harness 注册表。"""
 
 from __future__ import annotations
 
 from app.agent_harness import AgentHarness, HarnessInfo
+from app.services.agy_cli import AgyCliHarness
+from app.services.claude_cli import ClaudeCliHarness
+from app.services.cursor_agent import CursorAgentHarness
 from app.services.workbuddy import WorkBuddyHarness
 
 _TEST_HARNESSES: list[AgentHarness] | None = None
@@ -12,7 +15,12 @@ _DEFAULT_HARNESSES: list[AgentHarness] | None = None
 def _builtin_harnesses() -> list[AgentHarness]:
     global _DEFAULT_HARNESSES
     if _DEFAULT_HARNESSES is None:
-        _DEFAULT_HARNESSES = [WorkBuddyHarness()]
+        _DEFAULT_HARNESSES = [
+            ClaudeCliHarness(),
+            CursorAgentHarness(),
+            AgyCliHarness(),
+            WorkBuddyHarness(),
+        ]
     return _DEFAULT_HARNESSES
 
 
