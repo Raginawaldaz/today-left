@@ -75,7 +75,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
   const statusLine = el("p", {
     className: "muted",
     text: canExtract
-      ? `${viaAgent ? `由 ${status.ai_label} 只读整理，` : ""}识别结果会先变成草稿，不会立刻写入清单。`
+      ? `${viaAgent ? `由 ${status.ai_label} 整理，` : ""}识别结果会先变成草稿，不会立刻写入清单。`
       : `${notReady}。拖入的内容已填入，配置后才能整理。`,
   });
   const draftBox = el("div", { className: "draft-box" });
@@ -96,7 +96,7 @@ export async function openSmartDrawer(handlers, incoming = null) {
     drop.append(el("p", {
       className: "muted",
       text: viaAgent
-        ? `${status.ai_label} 只能整理文字。如需识别截图，请在设置里换 Claude Code 或 Pi，或改用 API 密钥。`
+        ? `${status.ai_label} 当前不可用，暂时不能识别截图。`
         : "当前模型不支持图片。如需识别截图，请在设置里勾选支持图片输入。",
     }));
   }

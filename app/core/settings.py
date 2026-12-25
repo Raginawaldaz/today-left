@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agent.textgen import (
-    clean_choice,
-    text_agent_name,
-    text_agent_state,
-    text_agent_supports_images,
-)
+from app.agent.textgen import clean_choice, text_agent_name, text_agent_state
 from app.core.db import (
     connect,
     load_ai_source_settings,
@@ -136,7 +131,7 @@ def _ai_status(source: dict[str, str], llm_configured: bool, vision: bool) -> di
     usable, note = text_agent_state(agent_id)
     return {
         "ai_ready": usable,
-        "ai_supports_vision": usable and text_agent_supports_images(agent_id),
+        "ai_supports_vision": usable,
         "ai_label": text_agent_name(agent_id) if agent_id else "本机 Agent",
         "ai_note": note,
     }
