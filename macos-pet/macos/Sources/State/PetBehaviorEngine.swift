@@ -59,6 +59,14 @@ final class PetBehaviorEngine {
         let roll = Int.random(in: 0..<100)
         let hasUrgent = (state.board?.counts.overdue ?? 0) > 0 || (state.board?.counts.drafts ?? 0) > 0
 
+        if state.dockedEdge != .none {
+            // While peeking from screen edge, stay tucked in and only do cute in-place reactions
+            if roll < 30 { state.triggerEatSnack() }
+            else if roll < 55 && !hasUrgent { state.triggerSleep() }
+            else if roll < 75 { state.performAction(.draft, bubble: hasUrgent ? nil : "偷看你在干嘛~", duration: 2.4, jump: false) }
+            return
+        }
+
         if roll < 30 { performOrganicStroll() }
         else if roll < 50 { state.triggerEatSnack() }
         else if roll < 66 { state.triggerStretch() }

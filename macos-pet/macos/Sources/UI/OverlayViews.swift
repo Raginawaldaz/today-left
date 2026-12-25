@@ -5,19 +5,21 @@ struct SpeechBubbleView: View {
 
     var body: some View {
         Group {
-            if let text = state.statusBubbleText {
-                Text(text)
+            if let raw = state.statusBubbleText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+                Text(raw)
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundColor(CreamTheme.ink)
+                    .fixedSize(horizontal: true, vertical: true)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(
                         Capsule()
                             .fill(CreamTheme.cardBg)
-                            .shadow(color: Color.black.opacity(0.13), radius: 5, y: 2)
+                            .shadow(color: Color(red: 0.42, green: 0.32, blue: 0.20).opacity(0.16), radius: 5, y: 2)
                     )
                     .overlay(Capsule().stroke(CreamTheme.border, lineWidth: 1))
-                    .lineLimit(1)
+            } else {
+                Color.clear
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -32,16 +34,40 @@ struct OrbitalArcView: View {
         let counts = state.board?.counts
         let remaining = counts?.remaining ?? 0
         let drafts = counts?.drafts ?? 0
-        let sign: CGFloat = state.orbitalFlipDown ? 1.0 : -1.0
+        let placement = state.orbitalPlacement
+        let sz = placement.panelSize
 
-        ZStack {
+        let posToday: CGSize
+        let posAI: CGSize
+        let posWeekly: CGSize
+
+        switch placement {
+        case .topArc:
+            posToday = CGSize(width: -66, height: 18)
+            posAI = CGSize(width: 0, height: -18)
+            posWeekly = CGSize(width: 66, height: 18)
+        case .bottomArc:
+            posToday = CGSize(width: -66, height: -18)
+            posAI = CGSize(width: 0, height: 18)
+            posWeekly = CGSize(width: 66, height: -18)
+        case .leftHug:
+            posAI = CGSize(width: 16, height: -40)
+            posToday = CGSize(width: -6, height: 0)
+            posWeekly = CGSize(width: 16, height: 40)
+        case .rightHug:
+            posAI = CGSize(width: -16, height: -40)
+            posToday = CGSize(width: 6, height: 0)
+            posWeekly = CGSize(width: -16, height: 40)
+        }
+
+        return ZStack {
             orbitalButton(
                 icon: "checklist",
                 label: "今日",
                 badge: remaining > 0 ? "\(remaining)" : "✓",
                 tint: remaining > 0 ? CreamTheme.sky : CreamTheme.mint
             ) { onSelectMode(.today) }
-            .offset(x: -74, y: sign * 12)
+            .offset(state.usesMainApp ? .zero : posToday)
 
             if !state.usesMainApp {
                 orbitalButton(
@@ -50,7 +76,7 @@ struct OrbitalArcView: View {
                     badge: drafts > 0 ? "\(drafts)" : nil,
                     tint: CreamTheme.honey
                 ) { onSelectMode(.aiCapture) }
-                .offset(x: 0, y: sign * 38)
+                .offset(posAI)
 
                 orbitalButton(
                     icon: "doc.text",
@@ -58,10 +84,10 @@ struct OrbitalArcView: View {
                     badge: nil,
                     tint: CreamTheme.berry
                 ) { onSelectMode(.weekly) }
-                .offset(x: 74, y: sign * 12)
+                .offset(posWeekly)
             }
         }
-        .frame(width: 244, height: 118)
+        .frame(width: sz.width, height: sz.height)
     }
 
     private func orbitalButton(icon: String, label: String, badge: String?, tint: Color, action: @escaping () -> Void) -> some View {
@@ -106,6 +132,20 @@ struct PetContextCardView: View {
                 actionTile(emoji: "🎵", label: "跳舞") { onAction("dance") }
                 actionTile(emoji: "💤", label: "打盹") { onAction("sleep") }
             }
+
+            HStack(spacing: 6) {
+                Text("贴边")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundColor(CreamTheme.muted)
+                Spacer()
+                dockPill("左边探头", edge: .left)
+                dockPill("桌面", edge: .none)
+                dockPill("右边探头", edge: .right)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(CreamTheme.subtleBg)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             HStack(spacing: 6) {
                 Text("大小")
@@ -162,6 +202,20 @@ struct PetContextCardView: View {
             .background(CreamTheme.headerBg)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(CreamTheme.border.opacity(0.8), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dockPill(_ label: String, edge: DockEdge) -> some View {
+        let selected = state.dockedEdge == edge
+        return Button(action: { state.setDockedEdge(edge) }) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundColor(selected ? .white : CreamTheme.ink)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(selected ? CreamTheme.sky : Color.white)
+                .clipShape(Capsule())
         }
         .buttonStyle(.plain)
     }

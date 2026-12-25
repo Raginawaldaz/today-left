@@ -82,3 +82,24 @@ python3 -m unittest discover -s macos-pet/tests -v
 bash macos-pet/macos/build_app.sh
 launchctl kickstart -k "gui/$(id -u)/com.todayleft.pet"
 ```
+
+---
+
+## Maintenance Rules
+
+When maintaining or extending `macos-pet/`, follow these rules to keep the codebase clean and upstream-safe:
+
+1. **Upstream Isolation**: Keep all macOS companion, passwordless CLI, and Skill changes strictly inside `macos-pet/`. Do not alter the encrypted vault or Windows packaging logic under `app/`, `tests/`, or `run.py`. Develop on feature branches and keep `master` aligned with upstream.
+2. **One-Way Layered Dependencies**:
+   - Python: `models.py` (pure logic, no I/O) ← `store.py` / `config.py` ← `ai_providers.py` ← `reminder.py` ← `cli/today_left_cli.py` (thin adapter only). Stay strictly on Python 3 stdlib (zero pip dependencies).
+   - Swift: `Domain/` ← `Services/` (`CLIClientProtocol`) ← `State/` (`AppState`, `PetBehaviorEngine`) ← `UI/` ← `App/`. Stay strictly on Apple system frameworks (`Cocoa`, `SwiftUI`, `Carbon`).
+3. **Zero Personal Paths, Secrets, or Build Artifacts**: Never commit `/Users/<username>`, API keys, `tasks.db`, `config.json`, or compiled `dist/*.app` bundles. Resolve all paths dynamically via `Path.home()`, `FileManager.default.homeDirectoryForCurrentUser`, or `Bundle.main`.
+4. **Desktop Ergonomics & Energy Efficiency**:
+   - Keep `PetWindow` tightly bounded to the pet sprite and render speech bubbles in a separate `ignoresMouseEvents = true` window so clicks around the pet are never blocked.
+   - Keep animations frame-rate adaptive (12fps while idling/sleeping, 30fps during active motions, paused when hidden in the menu bar).
+5. **Sync & Pre-Commit Verification Gate**:
+   - After modifying `core/` or `cli/`, run `bash macos-pet/skill/install.sh` so the installed Skill scripts and `.app` bundle stay in sync.
+   - Before every commit/PR, verify:
+     - `python3 -m unittest discover -s macos-pet/tests -v`
+     - `bash macos-pet/macos/build_app.sh`
+     - `grep -rn "/Users/" macos-pet/ --exclude-dir=dist --exclude-dir=__pycache__` (must return no hardcoded personal paths)

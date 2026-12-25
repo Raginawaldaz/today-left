@@ -201,6 +201,26 @@ enum PetCardMode: Equatable {
     }
 }
 
+enum DockEdge: String, Codable, Equatable {
+    case none
+    case left
+    case right
+}
+
+enum OrbitalPlacement: Equatable {
+    case topArc
+    case bottomArc
+    case leftHug
+    case rightHug
+
+    var panelSize: NSSize {
+        switch self {
+        case .topArc, .bottomArc: return NSSize(width: 224, height: 84)
+        case .leftHug, .rightHug: return NSSize(width: 132, height: 132)
+        }
+    }
+}
+
 struct FloatingParticle: Identifiable {
     let id = UUID()
     let symbol: String
