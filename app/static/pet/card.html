@@ -25,6 +25,34 @@
   </form>
 
   <div id="groups" class="groups"></div>
+
+  <section id="agent-panel" class="agent" hidden>
+    <div class="agent-head">
+      <strong>交给 Agent</strong>
+      <span id="agent-name">未选择</span>
+    </div>
+    <p id="agent-hint" class="agent-hint"></p>
+    <label id="harness-row" class="harness-row" hidden>
+      执行器
+      <select id="harness-select"></select>
+    </label>
+    <form id="agent-form" class="quick">
+      <input id="agent-prompt" maxlength="4000" placeholder="临时交代一件事" autocomplete="off" />
+      <button type="submit">交给它</button>
+    </form>
+    <div id="agent-confirm" class="confirm" hidden>
+      <p id="confirm-text"></p>
+      <div class="confirm-actions">
+        <button type="button" id="confirm-cancel" class="ghost">取消</button>
+        <button type="button" id="confirm-ok">确认执行</button>
+      </div>
+    </div>
+    <div id="agent-status" class="agent-status">
+      <p id="agent-progress">还没有在执行的任务。</p>
+      <pre id="agent-result" hidden></pre>
+      <button type="button" id="agent-cancel" class="ghost" hidden>取消执行</button>
+    </div>
+  </section>
   <script src="/static/pet/card.js"></script>
 </body>
 </html>

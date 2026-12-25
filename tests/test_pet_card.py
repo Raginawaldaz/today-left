@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 
+from app.agent_job import (
+    STATUS_RUNNING,
+    STATUS_SUCCEEDED,
+    job_snapshot,
+    reset_job_runner_for_tests,
+)
+from app.agent_registry import set_harnesses_for_tests
 from app.pet_card import PetCardApi
+from tests.fakes import FakeHarness
 
 
 def _api() -> tuple[PetCardApi, dict[str, int]]:
@@ -62,3 +71,86 @@ def test_card_profile_skips_image_when_revision_matches(tmp_path, monkeypatch) -
     assert payload["name"] == "团子"
     assert str(payload["avatar"]).startswith("data:image/png;base64,")
     assert api.profile(payload["revision"]) == {"revision": payload["revision"]}
+
+
+def _wait_job(timeout: float = 2.0) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        snap = job_snapshot()
+        if snap["status"] != STATUS_RUNNING:
+            return snap
+        time.sleep(0.02)
+    raise AssertionError("任务未在时限内结束")
+
+
+def test_card_dispatch_requires_login(raw_client) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    api, _calls = _api()
+    denied = api.dispatch_prompt("整理一下", "C:/tmp", "fake")
+    assert denied["ok"] is False
+    assert denied["logged_in"] is False
+    status = api.agent_status()
+    assert status["logged_in"] is False
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_prompt_needs_workdir(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    api, _calls = _api()
+    missing = api.dispatch_prompt("整理目录", "", "fake")
+    assert missing["ok"] is False
+    assert missing["need_workdir"] is True
+    started = api.dispatch_prompt("整理目录", str(tmp_path), "fake")
+    assert started["ok"] is True
+    snap = _wait_job()
+    assert snap["status"] == STATUS_SUCCEEDED
+    assert fake.runs
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_uses_project_repo(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness()
+    set_harnesses_for_tests([fake])
+    from app import db
+
+    project = client.post("/api/projects", json={"name": "仓库项目"}).json()
+    db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
+    created = client.post(
+        "/api/tasks",
+        json={"title": "修首页", "project_id": project["id"]},
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+    api, _calls = _api()
+    prepared = api.prepare_task(task_id)
+    assert prepared["ok"] is True
+    assert prepared["need_workdir"] is False
+    started = api.dispatch_task(task_id, "fake")
+    assert started["ok"] is True
+    snap = _wait_job()
+    assert snap["status"] == STATUS_SUCCEEDED
+    prompt, cwd = fake.runs[0]
+    assert "修首页" in prompt
+    assert cwd == str(tmp_path.resolve())
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_dispatch_task_without_repo_asks_for_folder(client) -> None:
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests([FakeHarness()])
+    created = client.post("/api/tasks", json={"title": "无仓库任务"})
+    task_id = created.json()["id"]
+    api, _calls = _api()
+    prepared = api.prepare_task(task_id)
+    assert prepared["need_workdir"] is True
+    missing = api.dispatch_task(task_id, "fake")
+    assert missing["need_workdir"] is True
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)

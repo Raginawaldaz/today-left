@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from typing import Any
 
+from app.agent_job import cancel_job
 from app.logging_setup import get_logger
 from app.pet_card import PetCardApi
 from app.pet_service import pet_public_snapshot
@@ -18,7 +19,7 @@ from app.pet_window import (
 
 WINDOWS_PLATFORM = "win32"
 CARD_WIDTH = 320
-CARD_HEIGHT = 400
+CARD_HEIGHT = 560
 CARD_GAP = 8
 CARD_TITLE = "today-left-pet-card"
 
@@ -47,7 +48,12 @@ class PetDesktop:
         """在 webview.start() 之前隐藏创建卡片窗口，避免登录后被清掉 Cookie。"""
         import webview
 
-        api = PetCardApi(self.show_main, self.hide_card, self.refresh_pet)
+        api = PetCardApi(
+            self.show_main,
+            self.hide_card,
+            self.refresh_pet,
+            on_choose_workdir=self.choose_workdir,
+        )
         window = webview.create_window(
             CARD_TITLE,
             f"http://127.0.0.1:{self._port}/static/pet/card.html",
@@ -89,8 +95,22 @@ class PetDesktop:
             get_logger().exception("pet_start_failed")
             self._pet = None
 
+    def choose_workdir(self) -> dict[str, Any]:
+        """弹出系统目录选择框，供桌宠派发 Agent 使用。"""
+        from app.desktop import _choose_directory
+
+        try:
+            selected = _choose_directory()
+        except Exception:
+            get_logger().exception("pet_workdir_dialog_failed")
+            return {"ok": False, "detail": "无法选择目录"}
+        if selected is None:
+            return {"ok": False, "cancelled": True}
+        return {"ok": True, "path": selected}
+
     def stop(self) -> None:
         """退出前收起卡片并关掉小羊窗口。"""
+        cancel_job()
         self.hide_card()
         pet = self._pet
         self._pet = None
@@ -277,7 +297,12 @@ class PetDesktop:
         if screen is None:
             area = (0, 0, 1920, 1080)
         else:
-            area = (int(screen.x), int(screen.y), int(screen.x + screen.width), int(screen.y + screen.height))
+            area = (
+                int(screen.x),
+                int(screen.y),
+                int(screen.x + screen.width),
+                int(screen.y + screen.height),
+            )
         pet_x, pet_y = pet.origin()
         window = self._window_size()
         x = pet_x - CARD_WIDTH - CARD_GAP

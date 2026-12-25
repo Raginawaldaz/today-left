@@ -5,6 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from app.agent_dispatch import (
+    agent_status,
+    cancel_agent,
+    dispatch_prompt,
+    dispatch_task,
+    prepare_task,
+)
 from app.pet_profile import card_profile
 from app.pet_service import PetAccessError, pet_public_snapshot, quick_add, set_done
 
@@ -17,10 +24,12 @@ class PetCardApi:
         on_open_main: Callable[[], None],
         on_close: Callable[[], None],
         on_changed: Callable[[], None],
+        on_choose_workdir: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._on_open_main = on_open_main
         self._on_close = on_close
         self._on_changed = on_changed
+        self._on_choose_workdir = on_choose_workdir
 
     def snapshot(self) -> dict[str, Any]:
         """返回今日快照；未登录时只有提示。"""
@@ -64,3 +73,46 @@ class PetCardApi:
         """收起今日卡片。"""
         self._on_close()
         return {"ok": True}
+
+    def agent_status(self) -> dict[str, Any]:
+        """返回可用 Agent 与当前执行状态。"""
+        return agent_status()
+
+    def prepare_task(self, task_id: int) -> dict[str, Any]:
+        """解析任务默认工作目录。"""
+        try:
+            return prepare_task(int(task_id))
+        except (TypeError, ValueError):
+            return {"ok": False, "detail": "任务无效"}
+
+    def dispatch_task(
+        self,
+        task_id: int,
+        harness_id: str = "",
+        cwd: str = "",
+    ) -> dict[str, Any]:
+        """把已有任务交给 Agent。"""
+        try:
+            return dispatch_task(int(task_id), str(harness_id or ""), str(cwd or ""))
+        except (TypeError, ValueError):
+            return {"ok": False, "detail": "任务无效"}
+
+    def dispatch_prompt(
+        self,
+        text: str,
+        cwd: str,
+        harness_id: str = "",
+    ) -> dict[str, Any]:
+        """把临时指令交给 Agent。"""
+        return dispatch_prompt(str(text or ""), str(cwd or ""), str(harness_id or ""))
+
+    def choose_workdir(self) -> dict[str, Any]:
+        """弹出目录选择，供没有关联仓库时使用。"""
+        chooser = self._on_choose_workdir
+        if chooser is None:
+            return {"ok": False, "detail": "当前无法选择目录"}
+        return chooser()
+
+    def cancel_agent(self) -> dict[str, Any]:
+        """取消当前 Agent 任务。"""
+        return cancel_agent()

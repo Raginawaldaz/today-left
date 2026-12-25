@@ -1,0 +1,190 @@
+"""桌宠派发：登录校验、工作目录解析、组装 prompt 后交给运行器。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from app import db
+from app.agent_job import cancel_job, job_snapshot, start_job
+from app.agent_registry import default_harness_id, list_harnesses
+from app.pet_service import PetAccessError, _call_store
+from app.session import is_logged_in
+
+PROMPT_LIMIT = 4000
+PROMPT_RULE = "请在当前工作目录完成这件事。结束后用简短中文汇报做了什么。"
+NEED_WORKDIR = "请选择工作目录"
+INVALID_WORKDIR = "工作目录不存在"
+EMPTY_PROMPT = "请输入要交给 Agent 的内容"
+TASK_MISSING = "任务不存在"
+
+
+def agent_status() -> dict[str, Any]:
+    """返回可用 harness 与当前任务状态；未登录时不暴露任务内容。"""
+    logged_in = is_logged_in()
+    if not logged_in:
+        cancel_job()
+    harnesses = [
+        {
+            "id": item.harness_id,
+            "name": item.display_name,
+            "available": item.available,
+            "note": item.note,
+            "install_hint": item.install_hint,
+        }
+        for item in list_harnesses()
+    ]
+    payload: dict[str, Any] = {
+        "ok": True,
+        "logged_in": logged_in,
+        "harnesses": harnesses,
+        "default_harness_id": default_harness_id(),
+        "job": job_snapshot() if logged_in else _empty_job(),
+    }
+    if not logged_in:
+        payload["detail"] = "请先登录"
+    return payload
+
+
+def prepare_task(task_id: int) -> dict[str, Any]:
+    """解析任务默认工作目录；没有可用目录时要求用户选择。"""
+
+    def load() -> dict[str, Any]:
+        task = db.get_task(int(task_id))
+        if task is None:
+            raise PetAccessError(TASK_MISSING)
+        cwd = _project_repo_dir(_optional_project_id(task.get("project_id")))
+        return {
+            "ok": True,
+            "task_id": int(task["id"]),
+            "title": str(task["title"]),
+            "cwd": cwd or "",
+            "need_workdir": not bool(cwd),
+        }
+
+    return _safe_store(load)
+
+
+def dispatch_task(task_id: int, harness_id: str = "", cwd: str = "") -> dict[str, Any]:
+    """把已有任务交给指定 harness。"""
+
+    def load() -> dict[str, Any]:
+        task = db.get_task(int(task_id))
+        if task is None:
+            raise PetAccessError(TASK_MISSING)
+        if str(cwd or "").strip():
+            workdir = _resolve_workdir(cwd)
+            if not workdir:
+                return {"ok": False, "detail": INVALID_WORKDIR}
+        else:
+            workdir = _project_repo_dir(_optional_project_id(task.get("project_id")))
+        if not workdir:
+            return {"ok": False, "need_workdir": True, "detail": NEED_WORKDIR}
+        prompt = build_task_prompt(task)
+        chosen = str(harness_id or default_harness_id())
+        started = start_job(chosen, prompt, workdir)
+        started["cwd"] = workdir
+        return started
+
+    return _safe_store(load)
+
+
+def dispatch_prompt(text: str, cwd: str, harness_id: str = "") -> dict[str, Any]:
+    """把临时指令交给指定 harness。"""
+    clean = str(text or "").strip()
+    if not clean:
+        return {"ok": False, "detail": EMPTY_PROMPT}
+    if len(clean) > PROMPT_LIMIT:
+        return {"ok": False, "detail": "内容过长"}
+
+    def load() -> dict[str, Any]:
+        if not str(cwd or "").strip():
+            return {"ok": False, "need_workdir": True, "detail": NEED_WORKDIR}
+        workdir = _resolve_workdir(cwd)
+        if not workdir:
+            return {"ok": False, "detail": INVALID_WORKDIR}
+        prompt = f"{PROMPT_RULE}\n\n{clean}"
+        chosen = str(harness_id or default_harness_id())
+        started = start_job(chosen, prompt, workdir)
+        started["cwd"] = workdir
+        return started
+
+    return _safe_store(load)
+
+
+def cancel_agent() -> dict[str, Any]:
+    """取消当前任务；未登录也可停掉残留进程。"""
+    return cancel_job()
+
+
+def build_task_prompt(task: dict[str, Any]) -> str:
+    """用任务标题、详情和项目名组装执行说明。"""
+    lines = [PROMPT_RULE, "", f"任务：{str(task.get('title') or '').strip()}"]
+    detail = str(task.get("detail") or "").strip()
+    if detail:
+        lines.append(f"详情：{detail}")
+    project_name = str(task.get("project_name") or "").strip()
+    if project_name:
+        lines.append(f"项目：{project_name}")
+    return "\n".join(lines)
+
+
+def existing_directory(path: str) -> str | None:
+    """路径是已存在目录时返回规范化字符串。"""
+    text = str(path or "").strip()
+    if not text:
+        return None
+    try:
+        resolved = Path(text).expanduser().resolve()
+    except OSError:
+        return None
+    if not resolved.is_dir():
+        return None
+    return str(resolved)
+
+
+def _optional_project_id(value: object) -> int | None:
+    if isinstance(value, bool) or value is None or value == "":
+        return None
+    if isinstance(value, int):
+        return value
+    return None
+
+
+def _project_repo_dir(project_id: int | None) -> str | None:
+    if project_id is None:
+        return None
+    project = db.get_project(int(project_id))
+    if project is None:
+        return None
+    return existing_directory(str(project.get("git_repo_path") or ""))
+
+
+def _resolve_workdir(cwd: str) -> str | None:
+    if not str(cwd or "").strip():
+        return None
+    return existing_directory(cwd)
+
+
+def _safe_store(action: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    try:
+        return _call_store(action)
+    except PetAccessError as exc:
+        return {"ok": False, "detail": exc.detail, "logged_in": False}
+    except (TypeError, ValueError):
+        return {"ok": False, "detail": "任务无效"}
+
+
+def _empty_job() -> dict[str, Any]:
+    return {
+        "status": "idle",
+        "harness_id": "",
+        "harness_name": "",
+        "progress": "",
+        "tool_name": "",
+        "result": "",
+        "detail": "",
+        "cwd": "",
+        "busy": False,
+    }

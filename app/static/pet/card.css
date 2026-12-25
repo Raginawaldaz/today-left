@@ -10,6 +10,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -82,7 +84,7 @@ body {
   font: inherit;
 }
 
-.quick button {
+.quick button, .confirm-actions button, .task-send {
   border: 0;
   background: var(--accent);
   color: #fffaf6;
@@ -113,13 +115,87 @@ body {
   border-bottom: 1px solid #f0e8dc;
 }
 
+.task span {
+  flex: 1;
+  min-width: 0;
+}
+
 .task.done span {
   color: var(--muted);
   text-decoration: line-through;
+}
+
+.task-send {
+  height: 24px;
+  font-size: 12px;
+  padding: 0 8px;
 }
 
 .empty {
   color: var(--muted);
   text-align: center;
   padding: 28px 8px;
+}
+
+.agent {
+  border-top: 1px solid var(--line);
+  padding: 8px 12px 12px;
+  background: #fffaf3;
+}
+
+.agent-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+
+.agent-head span, .agent-hint, .agent-status p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.agent-hint, .agent-status p {
+  margin: 6px 0;
+}
+
+.harness-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.harness-row select {
+  flex: 1;
+  font: inherit;
+}
+
+.confirm {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.confirm p {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.agent-status pre {
+  margin: 6px 0;
+  max-height: 88px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: inherit;
 }
