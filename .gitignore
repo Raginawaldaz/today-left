@@ -20,6 +20,9 @@ dist/
 .env.*
 config.json
 
+# Pi 本机配置与扩展
+.pi/
+
 # 本地数据与日志
 data/
 *.db

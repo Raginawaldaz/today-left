@@ -115,7 +115,7 @@ API Key 按当前登录账户加密保存在本机，不会显示在页面上。
 
 Windows 桌面端自带小羊：登录后读取当前账户的加密清单，不另存明文任务。小羊会呼吸、按任务状态跳动，空闲时也可能散步、吃蛋糕或打盹。右键可以摸头、喂食、跳舞、打盹，并开关自主散步。把小羊拖到屏幕最左或最右后，它会侧过身只探出脑袋；鼠标悬停或点击后再站回全身，拖离边缘则恢复普通显示。位置、显隐、是否打开、大小、是否自主散步和贴边探头记在 `data/pet.json`。
 
-登录后，今日卡片可以记下事情，或把一条任务交给本机 Agent。底部输入框支持多行：回车记下，Shift+回车换行，Ctrl+回车交给当前选中的 Agent。卡片会扫描本机的 Claude Code、Cursor Agent、Antigravity（`agy`）、CodeBuddy、Pi、DeepSeek Harness（`dsh`）、Kimi Code、MiniMax Code、Codex CLI、Grok Build、Muse Code、ZCode、GitHub Copilot CLI、Gemini CLI、Qoder、Qoder CN 和 TRAE CLI，下拉里只出现当前能调用的项。today-left 只直接启动这些官方 CLI，不读取、不保存它们的登录凭据，请先在终端完成各自登录。任务所属项目若已关联本地文件夹会用该目录，否则会请你选一个文件夹。启动前会确认目录；Agent 会以当前 Windows 用户权限在该目录工作，并可能改文件。程序不会加上跳过权限检查的参数，所以需要跑命令的步骤可能被拒绝，结果里会显示出来。敏感目录不要随手交出去。同一时间只执行一件事。把某条任务交给 Agent 后，运行状态和结果会出现在该任务下面；每张结果卡右上角可以用 `-` 收起、`+` 再展开。底部输入框直接交给 Agent 时，状态卡仍在输入区上方。可在对应状态卡里取消正在执行的任务。上次选中的 Agent 记在 `data/pet.json`。
+登录后，今日卡片可以记下事情，或把一条任务交给本机 Agent。底部输入框支持多行：回车记下，Shift+回车换行，Ctrl+回车交给当前选中的 Agent。卡片会扫描本机的 Claude Code、Cursor Agent、Antigravity（`agy`）、CodeBuddy、Pi、DeepSeek Harness（`dsh`）、Kimi Code、MiniMax Code、Codex CLI、Grok Build、Muse Code、ZCode、GitHub Copilot CLI、Gemini CLI、Qoder、Qoder CN 和 TRAE CLI，下拉里只出现当前能调用的项。today-left 只直接启动这些官方 CLI，不读取、不保存它们的登录凭据，请先在终端完成各自登录。CodeBuddy 会优先调用官方独立 CLI；未安装独立 CLI 时，会自动使用 WorkBuddy 桌面端自带的 `codebuddy` 无头内核（该 CLI 首次使用仍需登录一次）。任务所属项目若已关联本地文件夹会用该目录，否则会请你选一个文件夹。启动前会确认目录；Agent 会以当前 Windows 用户权限在该目录工作，并可能改文件。程序不会加上跳过权限检查的参数，所以需要跑命令的步骤可能被拒绝，结果里会显示出来。敏感目录不要随手交出去。同一时间只执行一件事。把某条任务交给 Agent 后，运行状态和结果会出现在该任务下面；每张结果卡右上角可以用 `-` 收起、`+` 再展开。底部输入框直接交给 Agent 时，状态卡仍在输入区上方。可在对应状态卡里取消正在执行的任务。上次选中的 Agent 记在 `data/pet.json`。
 
 设置页可以调节 Windows 桌宠大小、把桌宠移回屏幕中间、改名字，并上传透明背景的 PNG 或 WebP。待机图必传；开心、着急、有草稿可以不传，没传时用待机图。图片会裁掉透明边，再缩放到 360x360。自定义图片和名字按本机保存在 `data/pet_custom/`，登录前也要显示，所以不按账户分开。恢复默认小羊后，外观和台词回到原来的样子。
 

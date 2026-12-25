@@ -84,9 +84,13 @@ class CliHarness(AgentHarness):
             harness_id=self.harness_id,
             display_name=self.display_name,
             available=True,
-            note=self.ready_note,
+            note=self.ready_message(),
             install_hint=self.install_hint,
         )
+
+    def ready_message(self) -> str:
+        """探测可用时显示的说明，子类可覆盖。"""
+        return self.ready_note
 
     @abstractmethod
     def resolve_launch(self) -> list[str] | None:
@@ -95,6 +99,10 @@ class CliHarness(AgentHarness):
     @abstractmethod
     def build_args(self, prompt: str) -> list[str]:
         """组装无头调用参数，不含可执行文件。"""
+
+    def build_environment(self) -> dict[str, str] | None:
+        """返回本次启动所需环境；None 表示原样继承当前进程环境。"""
+        return None
 
     def parse_line(self, line: str) -> tuple[str, str, str]:
         """把一行输出转成进度文本、工具名和最终结果。"""
@@ -112,7 +120,7 @@ class CliHarness(AgentHarness):
         if launch is None:
             raise HarnessStartError(self.missing_hint)
         command = [*launch, *self.build_args(prompt)]
-        proc = start_process(command, cwd, self.start_failed)
+        proc = start_process(command, cwd, self.start_failed, env=self.build_environment())
         self._store_proc(proc)
         try:
             return read_run(
@@ -293,7 +301,12 @@ def parse_stream_payload(payload: dict[str, Any]) -> tuple[str, str, str]:
     return "", "", ""
 
 
-def start_process(command: list[str], cwd: str, start_failed: str) -> subprocess.Popen[str]:
+def start_process(
+    command: list[str],
+    cwd: str,
+    start_failed: str,
+    env: dict[str, str] | None = None,
+) -> subprocess.Popen[str]:
     """按参数列表启动进程，不经过 shell。"""
     kwargs: dict[str, Any] = {
         "args": command,
@@ -306,6 +319,8 @@ def start_process(command: list[str], cwd: str, start_failed: str) -> subprocess
         "encoding": "utf-8",
         "errors": "replace",
     }
+    if env is not None:
+        kwargs["env"] = env
     if sys.platform == WINDOWS_PLATFORM and CREATE_NO_WINDOW:
         kwargs["creationflags"] = CREATE_NO_WINDOW
     try:

@@ -1,10 +1,13 @@
-"""CodeBuddy 官方独立 CLI 适配器：只启动未修改的 codebuddy 无头模式。"""
+"""CodeBuddy CLI 适配器：优先官方独立 CLI，其次 WorkBuddy 桌面端内置无头内核。"""
 
 from __future__ import annotations
 
 import os
+import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.agent.cli_harness import (
     OUTPUT_FORMAT,
@@ -13,6 +16,7 @@ from app.agent.cli_harness import (
     parse_stream_line,
     resolve_launch,
 )
+from app.agent.harness import HarnessError, ProgressCallback
 
 HARNESS_ID = "workbuddy"
 DISPLAY_NAME = "CodeBuddy"
@@ -21,40 +25,82 @@ WINDOWS_PLATFORM = "win32"
 PERMISSION_MODE = "acceptEdits"
 INSTALL_HINT = (
     "请安装官方独立 CLI：npm install -g @tencent-ai/codebuddy-code，"
-    "然后在终端运行 codebuddy 并输入 /login。"
+    "或安装 WorkBuddy 桌面端后直接使用其内置 CLI。"
 )
 LOGIN_HINT = "CodeBuddy CLI 未登录或登录已失效，请在终端运行 codebuddy 并输入 /login。"
-MISSING_HINT = "未检测到官方独立 CodeBuddy CLI。"
-BUNDLED_MARKERS = ("workbuddy", "app.asar.unpacked")
+MISSING_HINT = "未检测到官方独立 CodeBuddy CLI 或 WorkBuddy 桌面端内置 CLI。"
+READY_NOTE_STANDALONE = "已检测到官方独立 CLI，登录请在终端完成"
+READY_NOTE_DESKTOP = "已检测到 WorkBuddy 桌面端内置 CLI"
+DESKTOP_RUNTIME_NAME = "WorkBuddy-app.exe"
+DESKTOP_CLI_BIN = Path("resources") / "app.asar.unpacked" / "cli" / "bin" / "codebuddy"
+DESKTOP_LITE_BUNDLE = (
+    Path("resources") / "app.asar.unpacked" / "cli" / "dist" / "codebuddy-lite-wb.mjs"
+)
+VERSIONS_DIR_NAME = "versions"
+INSTALL_PRODUCT_NAMES = ("workbuddy", "codebuddy")
+_EXE_PATH_RE = re.compile(r"([A-Za-z]:[\\/][^\"',\r\n]+?\.exe)", re.IGNORECASE)
+_SHORTCUT_TARGET_RE = re.compile(
+    r"([A-Za-z]:[\\/][^\x00-\x1f\"'<>|]{0,240}?WorkBuddy(?:-app)?\.exe)",
+    re.IGNORECASE,
+)
+_SEMVER_RE = re.compile(r"^(\d+(?:\.\d+)*)")
+_UNINSTALL_SUBKEYS = (
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+)
 
 __all__ = [
+    "DesktopCli",
     "WorkBuddyHarness",
     "build_cli_command",
+    "find_desktop_cli",
     "find_official_cli",
     "parse_stream_line",
 ]
 
 
+@dataclass(frozen=True)
+class DesktopCli:
+    """WorkBuddy 桌面端自带的无头 CLI 入口。"""
+
+    version: str
+    runtime: Path
+    script: Path
+    root: Path
+
+
 class WorkBuddyHarness(CliHarness):
-    """通过官方 codebuddy CLI 执行任务，不读取本地登录凭据。"""
+    """通过官方独立 codebuddy CLI 或桌面端内置 CLI 执行任务。"""
 
     harness_id = HARNESS_ID
     display_name = DISPLAY_NAME
     missing_hint = MISSING_HINT
     install_hint = INSTALL_HINT
-    ready_note = "已检测到官方独立 CLI，登录请在终端完成"
+    ready_note = READY_NOTE_STANDALONE
     empty_result = "CodeBuddy 返回为空"
     start_failed = "无法启动 CodeBuddy CLI"
     login_hint = LOGIN_HINT
 
+    def __init__(self) -> None:
+        super().__init__()
+        self._desktop: DesktopCli | None = None
+        self._launch_source = ""
+
     def resolve_launch(self) -> list[str] | None:
-        """查找官方独立 CLI，跳过 WorkBuddy 桌面端捆绑路径。"""
-        launch = find_launch(CLI_NAMES, _windows_cli_candidates())
-        if launch is None:
+        """优先解析独立 CLI；找不到时回退到已安装桌面端的内置 CLI。"""
+        standalone = find_launch(CLI_NAMES, _windows_cli_candidates())
+        if standalone is not None:
+            self._desktop = None
+            self._launch_source = "standalone"
+            return standalone
+        desktop = find_desktop_cli()
+        if desktop is None:
+            self._desktop = None
+            self._launch_source = ""
             return None
-        if _is_bundled_cli(launch[-1]):
-            return None
-        return launch
+        self._desktop = desktop
+        self._launch_source = "desktop"
+        return [str(desktop.runtime), str(desktop.script)]
 
     def build_args(self, prompt: str) -> list[str]:
         """组装无头调用参数。"""
@@ -67,9 +113,49 @@ class WorkBuddyHarness(CliHarness):
             PERMISSION_MODE,
         ]
 
+    def build_environment(self) -> dict[str, str] | None:
+        """桌面端内置 CLI 需要 Electron-as-node 与未打包的 lite-wb 内核。"""
+        if self._desktop is None:
+            return None
+        env = dict(os.environ)
+        env["ELECTRON_RUN_AS_NODE"] = "1"
+        env["CODEBUDDY_FORCE_LITE_WB_BUNDLE"] = "1"
+        env["CODEBUDDY_FORCE_HEADLESS_BUNDLE"] = "1"
+        env.pop("WORKBUDDY_AT_REST_ENCRYPTION", None)
+        return env
+
+    def ready_message(self) -> str:
+        if self._launch_source == "desktop":
+            return READY_NOTE_DESKTOP
+        return READY_NOTE_STANDALONE
+
+    def run(
+        self,
+        prompt: str,
+        cwd: str,
+        on_progress: ProgressCallback,
+        timeout_s: float,
+    ) -> str:
+        """部分 CodeBuddy 版本登录失效时仍以 0 退出，这里转成明确的登录提示。"""
+        final = super().run(prompt, cwd, on_progress, timeout_s)
+        lowered = final.lower()
+        if any(
+            marker in lowered
+            for marker in (
+                "authentication required",
+                "please use /login",
+                "please /login",
+                "not logged in",
+                "未登录",
+                "请先登录",
+            )
+        ):
+            raise HarnessError(self.login_hint)
+        return final
+
 
 def find_official_cli() -> str | None:
-    """查找官方独立 CLI，跳过 WorkBuddy 桌面端捆绑路径。"""
+    """查找可用的 CodeBuddy CLI 入口（独立 CLI 优先，其次桌面端内置 CLI）。"""
     launch = WorkBuddyHarness().resolve_launch()
     if launch is None:
         return None
@@ -82,6 +168,23 @@ def build_cli_command(cli_path: str, prompt: str) -> list[str]:
     if launch is None:
         return []
     return [*launch, *WorkBuddyHarness().build_args(prompt)]
+
+
+def find_desktop_cli() -> DesktopCli | None:
+    """查找本机 WorkBuddy 桌面端自带的最新可用无头 CLI。"""
+    if sys.platform != WINDOWS_PLATFORM:
+        return None
+    candidates: list[DesktopCli] = []
+    seen_roots: set[str] = set()
+    for root in _desktop_install_roots():
+        key = str(root).lower()
+        if key in seen_roots:
+            continue
+        seen_roots.add(key)
+        candidates.extend(_desktop_cli_candidates_from_root(root))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: _version_key(item.version))
 
 
 def _windows_cli_candidates() -> tuple[Path, ...]:
@@ -103,8 +206,225 @@ def _windows_cli_candidates() -> tuple[Path, ...]:
     return tuple(items)
 
 
-def _is_bundled_cli(path: str) -> bool:
-    lowered = path.replace("/", "\\").lower()
-    return all(marker in lowered for marker in BUNDLED_MARKERS) or (
-        "\\workbuddy\\" in lowered and "\\cli\\" in lowered
+def _desktop_install_roots() -> tuple[Path, ...]:
+    items: list[Path] = []
+    items.extend(_registry_install_roots())
+    items.extend(_shortcut_install_roots())
+    items.extend(_default_install_roots())
+    return tuple(items)
+
+
+def _default_install_roots() -> list[Path]:
+    if sys.platform != WINDOWS_PLATFORM:
+        return []
+    items: list[Path] = []
+    env_dirs = (
+        os.environ.get("LOCALAPPDATA", ""),
+        os.environ.get("PROGRAMFILES", ""),
+        os.environ.get("PROGRAMFILES(X86)", ""),
     )
+    local = os.environ.get("LOCALAPPDATA", "")
+    for base in env_dirs:
+        if not base:
+            continue
+        for product in ("WorkBuddy", "CodeBuddy"):
+            items.append(Path(base) / product)
+            if base == local:
+                items.append(Path(base) / "Programs" / product)
+    items.append(Path.home() / "WorkBuddy")
+    return items
+
+
+def _registry_install_roots() -> list[Path]:
+    if sys.platform != WINDOWS_PLATFORM:
+        return []
+    try:
+        import winreg
+    except ImportError:
+        return []
+    roots: list[Path] = []
+    views = []
+    for flag in (
+        getattr(winreg, "KEY_WOW64_64KEY", 0),
+        getattr(winreg, "KEY_WOW64_32KEY", 0),
+        0,
+    ):
+        if flag not in views:
+            views.append(flag)
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for subkey in _UNINSTALL_SUBKEYS:
+            for view in views:
+                try:
+                    with winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ | view) as key:
+                        count = winreg.QueryInfoKey(key)[0]
+                        for index in range(count):
+                            try:
+                                entry_name = winreg.EnumKey(key, index)
+                            except OSError:
+                                continue
+                            values = _registry_entry_values(
+                                winreg, hive, f"{subkey}\\{entry_name}", view
+                            )
+                            if values is None:
+                                continue
+                            roots.extend(values)
+                except OSError:
+                    continue
+    return roots
+
+
+def _registry_entry_values(
+    winreg_module: Any,
+    hive: Any,
+    subkey: str,
+    view: int,
+) -> list[Path] | None:
+    try:
+        with winreg_module.OpenKey(hive, subkey, 0, winreg_module.KEY_READ | view) as entry:
+            display_name = _registry_string(winreg_module, entry, "DisplayName")
+            lowered = display_name.lower()
+            if not lowered or not any(
+                marker in lowered for marker in INSTALL_PRODUCT_NAMES
+            ):
+                return None
+            candidates: list[Path] = []
+            for value_name in ("InstallLocation", "DisplayIcon", "UninstallString"):
+                raw = _registry_string(winreg_module, entry, value_name)
+                if not raw:
+                    continue
+                if value_name == "InstallLocation":
+                    root = _directory_root(raw)
+                else:
+                    root = _root_from_install_path(raw)
+                if root is not None and root not in candidates:
+                    candidates.append(root)
+            return candidates
+    except OSError:
+        return None
+
+
+def _registry_string(winreg_module: Any, key: Any, name: str) -> str:
+    try:
+        value, _kind = winreg_module.QueryValueEx(key, name)
+    except OSError:
+        return ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _shortcut_install_roots() -> list[Path]:
+    if sys.platform != WINDOWS_PLATFORM:
+        return []
+    directories: list[Path] = [Path.home() / "Desktop"]
+    for env_name, suffix in (
+        ("PUBLIC", Path("Desktop")),
+        ("APPDATA", Path("Microsoft") / "Windows" / "Start Menu" / "Programs"),
+        ("PROGRAMDATA", Path("Microsoft") / "Windows" / "Start Menu" / "Programs"),
+    ):
+        base = os.environ.get(env_name, "")
+        if base:
+            directories.append(Path(base) / suffix)
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for directory in directories:
+        if not directory.is_dir():
+            continue
+        key = str(directory).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            links = list(directory.rglob("*.lnk"))
+        except OSError:
+            continue
+        for link in links:
+            lowered = link.name.lower()
+            if not any(marker in lowered for marker in INSTALL_PRODUCT_NAMES):
+                continue
+            target = _read_lnk_target(link)
+            if not target:
+                continue
+            root = _root_from_install_path(target)
+            if root is not None:
+                roots.append(root)
+    return roots
+
+
+def _read_lnk_target(link: Path) -> str | None:
+    try:
+        raw = link.read_bytes()
+    except OSError:
+        return None
+    for encoding in ("utf-16-le", "latin-1"):
+        text = raw.decode(encoding, errors="ignore")
+        match = _SHORTCUT_TARGET_RE.search(text)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _directory_root(raw: str) -> Path | None:
+    cleaned = raw.strip().strip('"')
+    if not cleaned:
+        return None
+    path = Path(cleaned)
+    return path if path.is_dir() else None
+
+
+def _root_from_install_path(raw: str) -> Path | None:
+    text = raw.strip()
+    if not text:
+        return None
+    match = _EXE_PATH_RE.search(text)
+    candidate = match.group(1) if match else text.strip('"').split(",")[0].strip('"')
+    path = Path(candidate)
+    if path.suffix.lower() != ".exe":
+        return _directory_root(candidate)
+    for parent in (path.parent, *path.parents):
+        if parent.name.lower() in INSTALL_PRODUCT_NAMES:
+            return parent
+        if (parent / VERSIONS_DIR_NAME).is_dir():
+            return parent
+    return path.parent
+
+
+def _desktop_cli_candidates_from_root(root: Path) -> list[DesktopCli]:
+    if not root.is_dir():
+        return []
+    versions_dir = root / VERSIONS_DIR_NAME
+    app_dirs: list[tuple[str, Path]] = []
+    if versions_dir.is_dir():
+        try:
+            children = list(versions_dir.iterdir())
+        except OSError:
+            return []
+        for child in children:
+            if not child.is_dir():
+                continue
+            version = _parse_version(child.name)
+            if version is not None:
+                app_dirs.append((version, child))
+    else:
+        app_dirs.append(("0", root))
+    candidates: list[DesktopCli] = []
+    for version, app_dir in app_dirs:
+        runtime = app_dir / DESKTOP_RUNTIME_NAME
+        script = app_dir / DESKTOP_CLI_BIN
+        bundle = app_dir / DESKTOP_LITE_BUNDLE
+        if not (runtime.is_file() and script.is_file() and bundle.is_file()):
+            continue
+        candidates.append(
+            DesktopCli(version=version, runtime=runtime, script=script, root=root)
+        )
+    return candidates
+
+
+def _parse_version(name: str) -> str | None:
+    match = _SEMVER_RE.match(name)
+    return match.group(1) if match else None
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    parsed = _parse_version(version)
+    if parsed is None:
+        return ()
+    return tuple(int(part) for part in parsed.split("."))
