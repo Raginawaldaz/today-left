@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from app import db
-from app.agent_job import cancel_job, job_snapshot, start_job
+from app.agent_job import cancel_job, clear_task_jobs, job_snapshot, start_job, task_jobs_snapshot
 from app.agent_registry import default_harness_id, get_harness, list_harnesses
 from app.pet_service import PetAccessError, _call_store
 from app.pet_window import pet_agent_id, set_pet_agent_id
@@ -26,6 +26,7 @@ def agent_status() -> dict[str, Any]:
     logged_in = is_logged_in()
     if not logged_in:
         cancel_job()
+        clear_task_jobs()
     harnesses = [
         {
             "id": item.harness_id,
@@ -43,6 +44,7 @@ def agent_status() -> dict[str, Any]:
         "default_harness_id": default_harness_id(),
         "selected_harness_id": selected_harness_id(harnesses),
         "job": job_snapshot() if logged_in else _empty_job(),
+        "task_jobs": task_jobs_snapshot() if logged_in else {},
     }
     if not logged_in:
         payload["detail"] = "请先登录"
@@ -85,7 +87,7 @@ def dispatch_task(task_id: int, harness_id: str = "", cwd: str = "") -> dict[str
             return {"ok": False, "need_workdir": True, "detail": NEED_WORKDIR}
         prompt = build_task_prompt(task)
         chosen = resolve_harness_id(harness_id)
-        started = start_job(chosen, prompt, workdir)
+        started = start_job(chosen, prompt, workdir, int(task["id"]))
         started["cwd"] = workdir
         return started
 
@@ -222,5 +224,6 @@ def _empty_job() -> dict[str, Any]:
         "result": "",
         "detail": "",
         "cwd": "",
+        "task_id": None,
         "busy": False,
     }

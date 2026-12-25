@@ -25,13 +25,14 @@
 
   <section id="agent-status" class="status" hidden>
     <div class="status-head">
-      <p id="agent-progress">还没有在执行的任务。</p>
-      <button type="button" id="agent-cancel" class="ghost" hidden>取消</button>
+      <p id="agent-progress" class="status-progress">还没有在执行的任务。</p>
+      <button type="button" id="agent-cancel" class="ghost status-cancel" hidden>取消</button>
+      <button type="button" id="agent-collapse" class="ghost status-collapse" aria-label="收起运行状态">-</button>
     </div>
-    <pre id="agent-result" hidden></pre>
+    <pre id="agent-result" class="status-result" hidden></pre>
     <div class="status-actions">
-      <button type="button" id="agent-expand" class="ghost" hidden>展开结果</button>
-      <button type="button" id="agent-copy" class="ghost" hidden>复制结果</button>
+      <button type="button" id="agent-expand" class="ghost status-expand" hidden>展开结果</button>
+      <button type="button" id="agent-copy" class="ghost status-copy" hidden>复制结果</button>
     </div>
   </section>
 

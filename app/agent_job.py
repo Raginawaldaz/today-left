@@ -41,23 +41,32 @@ class AgentJobRunner:
         self._result = ""
         self._detail = ""
         self._cwd = ""
+        self._task_id: int | None = None
+        self._task_jobs: dict[int, dict[str, Any]] = {}
+        self._history_cleared = False
 
     def snapshot(self) -> dict[str, Any]:
         """返回当前任务状态，供卡片轮询。"""
         with self._lock:
-            return {
-                "status": self._status,
-                "harness_id": self._harness_id,
-                "harness_name": self._harness_name,
-                "progress": self._progress,
-                "tool_name": self._tool_name,
-                "result": self._result,
-                "detail": self._detail,
-                "cwd": self._cwd,
-                "busy": self._status == STATUS_RUNNING,
-            }
+            return self._current_snapshot_locked()
 
-    def start(self, harness_id: str, prompt: str, cwd: str) -> dict[str, Any]:
+    def task_jobs_snapshot(self) -> dict[str, dict[str, Any]]:
+        """返回各任务最近一次执行；正在跑的任务用当前进度覆盖。"""
+        with self._lock:
+            if self._history_cleared:
+                return {}
+            items = {str(task_id): dict(snap) for task_id, snap in self._task_jobs.items()}
+            if self._task_id is not None:
+                items[str(self._task_id)] = self._current_snapshot_locked()
+            return items
+
+    def start(
+        self,
+        harness_id: str,
+        prompt: str,
+        cwd: str,
+        task_id: int | None = None,
+    ) -> dict[str, Any]:
         """启动一次任务；已有任务在跑时拒绝。"""
         harness = get_harness(harness_id)
         if harness is None:
@@ -68,6 +77,7 @@ class AgentJobRunner:
         with self._lock:
             if self._status == STATUS_RUNNING:
                 return {"ok": False, "detail": BUSY_DETAIL, "busy": True}
+            self._history_cleared = False
             self._cancel_requested = False
             self._status = STATUS_RUNNING
             self._harness_id = harness.harness_id
@@ -77,6 +87,7 @@ class AgentJobRunner:
             self._result = ""
             self._detail = ""
             self._cwd = cwd
+            self._task_id = task_id
         worker = threading.Thread(
             target=self._run_job,
             args=(harness, prompt, cwd),
@@ -165,11 +176,12 @@ class AgentJobRunner:
                 self._status = STATUS_CANCELLED
                 self._detail = CANCELLED_DETAIL
                 self._progress = CANCELLED_DETAIL
-                return
-            self._status = STATUS_SUCCEEDED
-            self._result = str(result or "").strip()[:RESULT_TEXT_MAX]
-            self._progress = "已完成"
-            self._detail = ""
+            else:
+                self._status = STATUS_SUCCEEDED
+                self._result = str(result or "").strip()[:RESULT_TEXT_MAX]
+                self._progress = "已完成"
+                self._detail = ""
+            self._remember_task_job_locked()
 
     def _finish_error(self, detail: str) -> None:
         with self._lock:
@@ -177,17 +189,43 @@ class AgentJobRunner:
                 self._status = STATUS_CANCELLED
                 self._detail = CANCELLED_DETAIL
                 self._progress = CANCELLED_DETAIL
-                return
-            message = str(detail or "Agent 执行失败")
-            if message == CANCELLED_DETAIL:
-                self._status = STATUS_CANCELLED
-            elif "超时" in message:
-                self._status = STATUS_FAILED
-                message = TIMEOUT_DETAIL
             else:
-                self._status = STATUS_FAILED
-            self._detail = message
-            self._progress = message
+                message = str(detail or "Agent 执行失败")
+                if message == CANCELLED_DETAIL:
+                    self._status = STATUS_CANCELLED
+                elif "超时" in message:
+                    self._status = STATUS_FAILED
+                    message = TIMEOUT_DETAIL
+                else:
+                    self._status = STATUS_FAILED
+                self._detail = message
+                self._progress = message
+            self._remember_task_job_locked()
+
+    def clear_task_jobs(self) -> None:
+        """退出登录时丢掉按任务保存的执行记录。"""
+        with self._lock:
+            self._task_jobs.clear()
+            self._history_cleared = True
+
+    def _current_snapshot_locked(self) -> dict[str, Any]:
+        return {
+            "status": self._status,
+            "harness_id": self._harness_id,
+            "harness_name": self._harness_name,
+            "progress": self._progress,
+            "tool_name": self._tool_name,
+            "result": self._result,
+            "detail": self._detail,
+            "cwd": self._cwd,
+            "task_id": self._task_id,
+            "busy": self._status == STATUS_RUNNING,
+        }
+
+    def _remember_task_job_locked(self) -> None:
+        if self._history_cleared or self._task_id is None:
+            return
+        self._task_jobs[self._task_id] = self._current_snapshot_locked()
 
     def _is_cancel_requested(self) -> bool:
         with self._lock:
@@ -202,14 +240,29 @@ def job_snapshot() -> dict[str, Any]:
     return _RUNNER.snapshot()
 
 
-def start_job(harness_id: str, prompt: str, cwd: str) -> dict[str, Any]:
+def start_job(
+    harness_id: str,
+    prompt: str,
+    cwd: str,
+    task_id: int | None = None,
+) -> dict[str, Any]:
     """启动一次 Agent 任务。"""
-    return _RUNNER.start(harness_id, prompt, cwd)
+    return _RUNNER.start(harness_id, prompt, cwd, task_id)
 
 
 def cancel_job() -> dict[str, Any]:
     """取消当前 Agent 任务。"""
     return _RUNNER.cancel()
+
+
+def task_jobs_snapshot() -> dict[str, dict[str, Any]]:
+    """各任务最近一次执行快照。"""
+    return _RUNNER.task_jobs_snapshot()
+
+
+def clear_task_jobs() -> None:
+    """清空按任务保存的执行记录。"""
+    _RUNNER.clear_task_jobs()
 
 
 def reset_job_runner_for_tests() -> None:

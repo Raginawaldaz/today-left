@@ -93,12 +93,15 @@ body {
   color: var(--muted);
 }
 
+.task-block {
+  border-bottom: 1px solid #f0e8dc;
+}
+
 .task {
   display: flex;
   gap: 8px;
   align-items: flex-start;
   padding: 6px 0;
-  border-bottom: 1px solid #f0e8dc;
 }
 
 .task span {
@@ -135,10 +138,28 @@ body {
   background: #fffaf3;
 }
 
+.task-block .status {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
 .status-head {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+}
+
+.status-collapse {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 0;
+}
+
+.status.collapsed pre,
+.status.collapsed .status-actions {
+  display: none;
 }
 
 .status-head p {

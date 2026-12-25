@@ -16,8 +16,10 @@ let profileRevision = -1;
 let pendingDispatch = null;
 let selectedHarnessId = "";
 let harnessSignature = "";
-let resultExpanded = false;
-let lastJobStatus = "";
+let lastAgentPayload = null;
+const collapsedJobs = new Set();
+const expandedResults = new Set();
+const lastJobStatusByKey = {};
 
 function api() {
   return window.pywebview && window.pywebview.api;
@@ -74,9 +76,17 @@ function renderBoard(board) {
     const heading = document.createElement("h2");
     heading.textContent = `${group.title} (${items.length})`;
     section.append(heading);
-    for (const task of items) section.append(taskRow(task));
+    for (const task of items) section.append(taskBlock(task));
     root.append(section);
   }
+}
+
+function taskBlock(task) {
+  const block = document.createElement("div");
+  block.className = "task-block";
+  block.dataset.taskId = String(task.id);
+  block.append(taskRow(task));
+  return block;
 }
 
 function taskRow(task) {
@@ -110,67 +120,82 @@ function currentHarnessId() {
 }
 
 function harnessListSignature(harnesses) {
-  return harnesses
-    .map((item) => `${item.id}:${item.available ? 1 : 0}:${item.name}`)
-    .join("|");
+  return harnesses.map((item) => `${item.id}:${item.name}`).join("|");
+}
+
+function scanHint(available) {
+  if (!available.length) return "未检测到可用 Agent。";
+  return `已检测到 ${available.map((item) => item.name).join("、")}`;
 }
 
 function renderHarnessSelect(payload) {
-  const harnesses = payload.harnesses || [];
-  const available = harnesses.filter((item) => item.available);
+  const available = (payload.harnesses || []).filter((item) => item.available);
   const saved = payload.selected_harness_id || payload.default_harness_id || "";
   if (!selectedHarnessId) selectedHarnessId = saved;
-  const selectedStillListed = harnesses.some((item) => item.id === selectedHarnessId);
+  const selectedStillListed = available.some((item) => item.id === selectedHarnessId);
   if (!selectedStillListed) selectedHarnessId = saved || (available[0] && available[0].id) || "";
-  const current =
-    harnesses.find((item) => item.id === selectedHarnessId) || available[0] || harnesses[0];
-  const hint = $("agent-hint");
-  if (!available.length) {
-    hint.textContent = (current && current.install_hint) || "未检测到可用 Agent。";
-  } else if (current && !current.available) {
-    hint.textContent = current.install_hint || current.note || "";
-  } else {
-    hint.textContent = current ? current.note : "";
+  if (selectedHarnessId && !available.some((item) => item.id === selectedHarnessId)) {
+    selectedHarnessId = (available[0] && available[0].id) || "";
   }
+  $("agent-hint").textContent = scanHint(available);
   const select = $("harness-select");
-  const signature = harnessListSignature(harnesses);
+  const signature = harnessListSignature(available);
   if (signature !== harnessSignature) {
     harnessSignature = signature;
     select.replaceChildren();
-    for (const item of harnesses) {
+    for (const item of available) {
       const option = document.createElement("option");
       option.value = item.id;
-      option.textContent = item.available ? item.name : `${item.name}（未安装）`;
-      option.disabled = !item.available;
+      option.textContent = item.name;
       select.append(option);
     }
   }
-  if (current) select.value = current.available ? current.id : available[0] ? available[0].id : current.id;
+  if (selectedHarnessId) select.value = selectedHarnessId;
   if (select.value) selectedHarnessId = select.value;
   $("send-agent").disabled = !available.length;
 }
 
-function renderAgentStatus(payload) {
-  if (!payload) return;
-  renderHarnessSelect(payload);
-  const job = payload.job || {};
-  const panel = $("agent-status");
-  const progress = $("agent-progress");
-  const result = $("agent-result");
-  const cancel = $("agent-cancel");
-  const expand = $("agent-expand");
-  const copy = $("agent-copy");
-  const busy = job.status === "running" || job.status === "succeeded" || job.status === "failed" || job.status === "cancelled";
-  panel.hidden = !busy && !job.result;
-  if (job.status === "running") {
-    progress.textContent = job.progress || "正在执行…";
-  } else if (job.status === "succeeded") {
-    progress.textContent = "已完成";
-  } else if (job.status === "failed" || job.status === "cancelled") {
-    progress.textContent = job.detail || job.progress || "执行结束";
-  } else {
-    progress.textContent = "还没有在执行的任务。";
+function jobVisible(job) {
+  if (!job) return false;
+  return (
+    job.status === "running" ||
+    job.status === "succeeded" ||
+    job.status === "failed" ||
+    job.status === "cancelled" ||
+    Boolean(job.result)
+  );
+}
+
+function jobTitle(job) {
+  if (job.status === "running") return job.progress || "正在执行…";
+  if (job.status === "succeeded") return "已完成";
+  if (job.status === "failed" || job.status === "cancelled") {
+    return job.detail || job.progress || "执行结束";
   }
+  return "还没有在执行的任务。";
+}
+
+function rememberJobStatus(key, status) {
+  const previous = lastJobStatusByKey[key] || "";
+  if (status === "running" && previous !== "running") {
+    collapsedJobs.delete(key);
+    expandedResults.delete(key);
+  }
+  if (status !== previous) expandedResults.delete(key);
+  lastJobStatusByKey[key] = status || "";
+}
+
+function fillStatusPanel(panel, job, key) {
+  rememberJobStatus(key, job.status || "");
+  const progress = panel.querySelector(".status-progress");
+  const result = panel.querySelector(".status-result");
+  const cancel = panel.querySelector(".status-cancel");
+  const expand = panel.querySelector(".status-expand");
+  const copy = panel.querySelector(".status-copy");
+  const collapse = panel.querySelector(".status-collapse");
+  const collapsed = collapsedJobs.has(key);
+  const resultExpanded = expandedResults.has(key);
+  progress.textContent = jobTitle(job);
   if (job.result) {
     result.hidden = false;
     result.textContent = job.result;
@@ -178,22 +203,121 @@ function renderAgentStatus(payload) {
     result.hidden = true;
     result.textContent = "";
   }
-  if (job.status !== lastJobStatus) {
-    resultExpanded = false;
-    lastJobStatus = job.status || "";
-  }
-  panel.classList.toggle("expanded", resultExpanded);
   const hasResult = Boolean(job.result);
   expand.hidden = !hasResult;
   copy.hidden = !hasResult;
   expand.textContent = resultExpanded ? "收起结果" : "展开结果";
   cancel.hidden = job.status !== "running";
+  collapse.textContent = collapsed ? "+" : "-";
+  collapse.setAttribute("aria-label", collapsed ? "展开运行状态" : "收起运行状态");
+  panel.classList.toggle("collapsed", collapsed);
+  panel.classList.toggle("expanded", resultExpanded);
+  panel.hidden = false;
+}
+
+function bindStatusPanel(panel, key) {
+  panel.querySelector(".status-collapse").addEventListener("click", () => {
+    if (collapsedJobs.has(key)) collapsedJobs.delete(key);
+    else collapsedJobs.add(key);
+    if (lastAgentPayload) renderAgentUi(lastAgentPayload);
+  });
+  panel.querySelector(".status-expand").addEventListener("click", () => {
+    if (expandedResults.has(key)) expandedResults.delete(key);
+    else expandedResults.add(key);
+    if (lastAgentPayload) renderAgentUi(lastAgentPayload);
+  });
+  panel.querySelector(".status-copy").addEventListener("click", async () => {
+    await copyResultText(panel.querySelector(".status-result").textContent || "", panel.querySelector(".status-copy"));
+  });
+  panel.querySelector(".status-cancel").addEventListener("click", async () => {
+    const client = api();
+    if (!client) return;
+    await client.cancel_agent();
+    await refreshAgent();
+  });
+}
+
+function buildTaskStatusPanel(job, key) {
+  const panel = document.createElement("section");
+  panel.className = "status task-job";
+  panel.innerHTML = `
+    <div class="status-head">
+      <p class="status-progress"></p>
+      <button type="button" class="ghost status-cancel" hidden>取消</button>
+      <button type="button" class="ghost status-collapse" aria-label="收起运行状态">-</button>
+    </div>
+    <pre class="status-result" hidden></pre>
+    <div class="status-actions">
+      <button type="button" class="ghost status-expand" hidden>展开结果</button>
+      <button type="button" class="ghost status-copy" hidden>复制结果</button>
+    </div>
+  `;
+  fillStatusPanel(panel, job, key);
+  bindStatusPanel(panel, key);
+  return panel;
+}
+
+function parkBottomStatus() {
+  const panel = $("agent-status");
+  const groups = $("groups");
+  if (panel && groups && panel.previousElementSibling !== groups) {
+    groups.after(panel);
+  }
+}
+
+function clearTaskJobCards() {
+  for (const node of document.querySelectorAll(".task-job")) node.remove();
+}
+
+function placeTaskJobCards(payload) {
+  const jobs = payload.task_jobs || {};
+  for (const [taskId, job] of Object.entries(jobs)) {
+    if (!jobVisible(job)) continue;
+    if (!/^\d+$/.test(taskId)) continue;
+    const block = document.querySelector(`.task-block[data-task-id="${taskId}"]`);
+    if (!block) continue;
+    block.append(buildTaskStatusPanel(job, `task:${taskId}`));
+  }
+}
+
+function renderPromptStatus(payload) {
+  const job = payload.job || {};
+  const panel = $("agent-status");
+  const promptJob = job.task_id == null || job.task_id === "";
+  if (!promptJob || !jobVisible(job)) {
+    panel.hidden = true;
+    return;
+  }
+  fillStatusPanel(panel, job, "prompt");
+}
+
+function renderAgentUi(payload) {
+  if (!payload) return;
+  lastAgentPayload = payload;
+  renderHarnessSelect(payload);
+  parkBottomStatus();
+  clearTaskJobCards();
+  placeTaskJobCards(payload);
+  renderPromptStatus(payload);
+}
+
+async function copyResultText(text, button) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "已复制";
+    setTimeout(() => {
+      button.textContent = "复制结果";
+    }, 1200);
+  } catch (_err) {
+    button.textContent = "复制失败";
+  }
 }
 
 async function refreshAgent() {
   const client = api();
   if (!client || typeof client.agent_status !== "function") return;
-  renderAgentStatus(await client.agent_status());
+  renderAgentUi(await client.agent_status());
 }
 
 function showConfirm(text, payload) {
@@ -205,6 +329,12 @@ function showConfirm(text, payload) {
 function hideConfirm() {
   pendingDispatch = null;
   $("agent-confirm").hidden = true;
+}
+
+function showBottomMessage(text) {
+  parkBottomStatus();
+  $("agent-progress").textContent = text;
+  $("agent-status").hidden = false;
 }
 
 async function ensureWorkdir(cwd) {
@@ -219,7 +349,7 @@ async function ensureWorkdir(cwd) {
 function harnessName() {
   const select = $("harness-select");
   const option = select && select.selectedOptions[0];
-  return (option && option.textContent.replace("（未安装）", "")) || "Agent";
+  return (option && option.textContent) || "Agent";
 }
 
 async function beginTaskDispatch(task) {
@@ -231,8 +361,7 @@ async function beginTaskDispatch(task) {
   }
   const prepared = await client.prepare_task(task.id);
   if (!prepared || !prepared.ok) {
-    $("agent-progress").textContent = (prepared && prepared.detail) || "无法派发";
-    $("agent-status").hidden = false;
+    showBottomMessage((prepared && prepared.detail) || "无法派发");
     return;
   }
   const cwd = await ensureWorkdir(prepared.cwd);
@@ -268,9 +397,10 @@ async function confirmDispatch() {
     result = await client.dispatch_prompt(pending.text, pending.cwd, pending.harnessId);
   }
   if (!result || !result.ok) {
-    $("agent-progress").textContent = (result && result.detail) || "派发失败";
-    $("agent-status").hidden = false;
-  } else if (pending.kind === "prompt") {
+    showBottomMessage((result && result.detail) || "派发失败");
+    return;
+  }
+  if (pending.kind === "prompt") {
     $("composer-text").value = "";
     resizeComposer();
   }
@@ -324,8 +454,14 @@ async function refresh() {
     return;
   }
   setLoggedIn(true);
-  await refreshAgent();
+  const clientAgent = api();
+  if (clientAgent && typeof clientAgent.agent_status === "function") {
+    lastAgentPayload = await clientAgent.agent_status();
+  }
+  parkBottomStatus();
+  if (lastAgentPayload) renderHarnessSelect(lastAgentPayload);
   renderBoard(board);
+  if (lastAgentPayload) renderAgentUi(lastAgentPayload);
 }
 
 function bindUi() {
@@ -350,30 +486,7 @@ function bindUi() {
   $("confirm-ok").addEventListener("click", () => {
     confirmDispatch();
   });
-  $("agent-cancel").addEventListener("click", async () => {
-    const client = api();
-    if (!client) return;
-    await client.cancel_agent();
-    await refreshAgent();
-  });
-  $("agent-expand").addEventListener("click", () => {
-    resultExpanded = !resultExpanded;
-    $("agent-status").classList.toggle("expanded", resultExpanded);
-    $("agent-expand").textContent = resultExpanded ? "收起结果" : "展开结果";
-  });
-  $("agent-copy").addEventListener("click", async () => {
-    const text = $("agent-result").textContent || "";
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      $("agent-copy").textContent = "已复制";
-      setTimeout(() => {
-        $("agent-copy").textContent = "复制结果";
-      }, 1200);
-    } catch (_err) {
-      $("agent-copy").textContent = "复制失败";
-    }
-  });
+  bindStatusPanel($("agent-status"), "prompt");
   $("harness-select").addEventListener("change", async (event) => {
     selectedHarnessId = event.target.value;
     const client = api();

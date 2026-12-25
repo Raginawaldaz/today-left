@@ -12,7 +12,7 @@ from app.accounts import (
     normalize_username,
     register_account,
 )
-from app.agent_job import cancel_job
+from app.agent_job import cancel_job, clear_task_jobs
 from app.remember_login import apply_remember_choice, remembered_login_payload
 from app.schemas import AuthStatusOut, LoginRequest, RegisterRequest, RememberedLoginOut
 from app.session import (
@@ -112,6 +112,7 @@ def login(payload: LoginRequest, response: Response) -> dict:
 @router.post("/logout", response_model=AuthStatusOut)
 def logout(response: Response) -> dict:
     cancel_job()
+    clear_task_jobs()
     logout_session()
     _clear_session_cookie(response)
     return _status_payload()

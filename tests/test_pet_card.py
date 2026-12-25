@@ -105,6 +105,7 @@ def test_card_dispatch_requires_login(raw_client) -> None:
     assert denied["logged_in"] is False
     status = api.agent_status()
     assert status["logged_in"] is False
+    assert status["task_jobs"] == {}
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
 
@@ -121,7 +122,10 @@ def test_card_dispatch_prompt_needs_workdir(client, tmp_path) -> None:
     assert started["ok"] is True
     snap = _wait_job()
     assert snap["status"] == STATUS_SUCCEEDED
+    assert snap["task_id"] is None
     assert fake.runs
+    status = api.agent_status()
+    assert status["task_jobs"] == {}
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
 
@@ -148,9 +152,41 @@ def test_card_dispatch_task_uses_project_repo(client, tmp_path) -> None:
     assert started["ok"] is True
     snap = _wait_job()
     assert snap["status"] == STATUS_SUCCEEDED
+    assert snap["task_id"] == task_id
     prompt, cwd = fake.runs[0]
     assert "修首页" in prompt
     assert cwd == str(tmp_path.resolve())
+    status = api.agent_status()
+    assert status["task_jobs"][str(task_id)]["result"]
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_keeps_previous_task_job_after_next_dispatch(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness(result="第一件完成")
+    set_harnesses_for_tests([fake])
+    from app import db
+
+    project = client.post("/api/projects", json={"name": "仓库项目"}).json()
+    db.update_project(project["id"], {"git_repo_path": str(tmp_path)})
+    first = client.post(
+        "/api/tasks",
+        json={"title": "任务A", "project_id": project["id"]},
+    ).json()
+    second = client.post(
+        "/api/tasks",
+        json={"title": "任务B", "project_id": project["id"]},
+    ).json()
+    api, _calls = _api()
+    assert api.dispatch_task(first["id"], "fake")["ok"] is True
+    _wait_job()
+    fake.result = "第二件完成"
+    assert api.dispatch_task(second["id"], "fake")["ok"] is True
+    _wait_job()
+    status = api.agent_status()
+    assert status["task_jobs"][str(first["id"])]["result"] == "第一件完成"
+    assert status["task_jobs"][str(second["id"])]["result"] == "第二件完成"
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
 
