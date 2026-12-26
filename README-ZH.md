@@ -39,13 +39,7 @@ python -m venv venv
 - 双击 `run.bat`。没有 `venv` 时它会先建好环境并安装 `requirements.txt`
 - 或执行 `.\venv\Scripts\python.exe run.py`
 
-只想启动本机服务、不开窗口：
-
-```powershell
-.\venv\Scripts\python.exe run.py --no-window --port 8000
-```
-
-然后访问 `http://127.0.0.1:8000`。不写 `--port` 时会自动挑一个空闲端口。这种方式没有托盘、小羊和文件夹选择窗口。需要排查问题时可以加 `--debug` 输出详细日志。
+需要排查问题时可以加 `--debug` 输出详细日志。
 
 第一次使用先注册账户。桌面窗口打开后，右下角会出现小羊。
 
@@ -236,6 +230,14 @@ API Key 按当前账户加密保存，不会再显示在页面上。修改接口
 ```powershell
 .\venv\Scripts\python.exe -m pytest -q
 ```
+
+排查时如果只想启动本机服务、不开桌面窗口：
+
+```powershell
+.\venv\Scripts\python.exe run.py --no-window --port 8000
+```
+
+然后访问 `http://127.0.0.1:8000`。不写 `--port` 时会自动挑一个空闲端口。这种方式没有托盘、小羊和文件夹选择窗口，不是日常用法。
 
 ## 许可
 

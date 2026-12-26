@@ -41,13 +41,7 @@ Start the app in one of two ways:
 - Double-click `run.bat`. If `venv` does not exist yet, it creates it and installs `requirements.txt` first
 - Or run `.\venv\Scripts\python.exe run.py`
 
-To start only the local server without opening a window:
-
-```powershell
-.\venv\Scripts\python.exe run.py --no-window --port 8000
-```
-
-Then visit `http://127.0.0.1:8000`. Without `--port`, a free port is chosen automatically. This mode has no tray icon, sheep, or folder picker. Add `--debug` for verbose logs when troubleshooting.
+Add `--debug` for verbose logs when troubleshooting.
 
 Register an account the first time. Once the desktop window opens, the sheep appears at the bottom-right.
 
@@ -238,6 +232,14 @@ The packaged app finds its data directory like this:
 ```powershell
 .\venv\Scripts\python.exe -m pytest -q
 ```
+
+To start only the local server without a desktop window while troubleshooting:
+
+```powershell
+.\venv\Scripts\python.exe run.py --no-window --port 8000
+```
+
+Then visit `http://127.0.0.1:8000`. Without `--port`, a free port is chosen automatically. This mode has no tray icon, sheep, or folder picker, and it is not the daily way to run the app.
 
 ## License
 

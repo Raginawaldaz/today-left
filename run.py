@@ -1,4 +1,4 @@
-"""程序入口。默认打开桌面窗口；--no-window 只启动本机服务。"""
+"""程序入口。默认打开桌面窗口；--no-window 仅用于排查。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sys
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="today-left 每日工作清单")
-    parser.add_argument("--no-window", action="store_true", help="只启动本机服务，不打开窗口")
+    parser.add_argument("--no-window", action="store_true", help="仅排查时使用：只启动本机服务，不打开窗口")
     parser.add_argument("--port", type=int, default=0, help="端口，0 表示自动选择空闲端口")
     parser.add_argument("--debug", action="store_true", help="输出详细日志，默认关闭")
     args = parser.parse_args()

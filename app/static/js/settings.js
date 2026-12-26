@@ -47,7 +47,11 @@ export async function renderSettingsPage() {
     try {
       const saved = await api.saveDesktopPrefs({ pet_enabled: wanted });
       petEnabled.checked = Boolean(saved.pet_enabled);
-      await applyDesktopPetEnabled(Boolean(saved.pet_enabled));
+      const applied = await applyDesktopPetEnabled(Boolean(saved.pet_enabled));
+      if (!applied) {
+        showToast("当前窗口无法操作桌宠");
+        return;
+      }
       showToast(saved.pet_enabled ? "已打开桌宠" : "已关闭桌宠");
     } catch (error) {
       petEnabled.checked = !wanted;
@@ -84,7 +88,11 @@ export async function renderSettingsPage() {
       currentSize = clampPetSize(saved.pet_size);
       sizeSlider.value = String(currentSize);
       sizeValue.textContent = `${currentSize} px`;
-      await applyDesktopPetSize(currentSize);
+      const applied = await applyDesktopPetSize(currentSize);
+      if (!applied) {
+        showToast("当前窗口无法操作桌宠");
+        return;
+      }
       showToast("桌宠大小已保存");
     } catch (error) {
       sizeSlider.value = String(currentSize);
@@ -389,12 +397,14 @@ async function resolveDesktopPetMethod(name) {
 
 async function applyDesktopPetEnabled(enabled) {
   const setter = await resolveDesktopPetMethod("set_pet_enabled");
-  if (!setter) return;
+  if (!setter) return false;
   await setter(enabled);
+  return true;
 }
 
 async function applyDesktopPetSize(size) {
   const setter = await resolveDesktopPetMethod("set_pet_size");
-  if (!setter) return;
+  if (!setter) return false;
   await setter(size);
+  return true;
 }
