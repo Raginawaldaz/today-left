@@ -8,6 +8,7 @@ import threading
 from dataclasses import dataclass, field
 
 from app.core.crypto import wipe_bytes
+from app.core.vault_lock import VaultLock, release_vault_lock
 
 SESSION_COOKIE = "today_left_session"
 
@@ -23,6 +24,7 @@ class Session:
     token: str
     dek: bytearray
     conn: sqlite3.Connection
+    vault_lock: VaultLock | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
 
 
@@ -53,18 +55,27 @@ def token_matches(token: str | None) -> bool:
     return secrets.compare_digest(session.token, token)
 
 
-def start_session(account_id: str, username: str, dek: bytes, conn: sqlite3.Connection) -> Session:
+def start_session(
+    account_id: str,
+    username: str,
+    dek: bytes,
+    conn: sqlite3.Connection,
+    vault_lock: VaultLock | None = None,
+) -> Session:
     global _current
     with _guard:
-        _close_locked()
+        previous = _current
         session = Session(
             account_id=account_id,
             username=username,
             token=secrets.token_urlsafe(32),
             dek=bytearray(dek),
             conn=conn,
+            vault_lock=vault_lock,
         )
         _current = session
+        if previous is not None:
+            _close_session(previous, keep_lock=vault_lock)
         return session
 
 
@@ -79,6 +90,10 @@ def _close_locked() -> None:
     _current = None
     if session is None:
         return
+    _close_session(session, keep_lock=None)
+
+
+def _close_session(session: Session, keep_lock: VaultLock | None) -> None:
     with session.lock:
         try:
             session.conn.close()
@@ -86,3 +101,7 @@ def _close_locked() -> None:
             pass
         wipe_bytes(session.dek)
         session.token = ""
+        held = session.vault_lock
+        session.vault_lock = None
+    if held is not None and held is not keep_lock:
+        release_vault_lock(held)

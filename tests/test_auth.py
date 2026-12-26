@@ -48,6 +48,21 @@ def test_duplicate_username_is_case_insensitive(raw_client):
     assert again.status_code == 409
 
 
+def test_login_rejected_when_vault_locked_elsewhere(
+    raw_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _register(raw_client, "alice").status_code == 200
+    raw_client.post("/api/auth/logout")
+    monkeypatch.setattr("app.routers.auth.acquire_vault_lock", lambda _account_id: None)
+    blocked = raw_client.post(
+        "/api/auth/login",
+        json={"username": "alice", "password": PASSWORD},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"] == "该账户已在其他窗口打开"
+    assert raw_client.get("/api/today").status_code == 401
+
+
 def test_wrong_password_rejected(raw_client):
     assert _register(raw_client, "alice").status_code == 200
     raw_client.post("/api/auth/logout")

@@ -8,6 +8,8 @@ import uuid
 
 import pytest
 
+import run
+
 from app.core import single_instance
 from app.core.single_instance import (
     InstanceLock,
@@ -204,3 +206,84 @@ def test_real_windows_named_objects(monkeypatch):
         listener.stop()
     finally:
         first.release()
+
+
+def test_no_window_skips_desktop_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    called = {"lock": 0, "run": 0}
+
+    def fake_acquire() -> None:
+        called["lock"] += 1
+        return None
+
+    def fake_run(_args: object) -> None:
+        called["run"] += 1
+
+    monkeypatch.setattr(sys, "argv", ["run.py", "--no-window"])
+    monkeypatch.setattr(run, "_run", fake_run)
+    monkeypatch.setattr(
+        "app.core.single_instance.acquire_instance_lock",
+        fake_acquire,
+    )
+
+    run.main()
+
+    assert called["lock"] == 0
+    assert called["run"] == 1
+
+
+def test_second_desktop_launch_notifies_running_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    called = {"notify": 0, "run": 0}
+
+    def fake_notify() -> bool:
+        called["notify"] += 1
+        return True
+
+    def fake_run(_args: object) -> None:
+        called["run"] += 1
+
+    monkeypatch.setattr(sys, "argv", ["run.py"])
+    monkeypatch.setattr(run, "_run", fake_run)
+    monkeypatch.setattr(
+        "app.core.single_instance.acquire_instance_lock",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        "app.core.single_instance.notify_running_instance",
+        fake_notify,
+    )
+
+    run.main()
+
+    assert called["notify"] == 1
+    assert called["run"] == 0
+
+
+def test_desktop_busy_without_listener_is_logged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logged: list[str] = []
+
+    class FakeLogger:
+        def error(self, message: str, *_args: object) -> None:
+            logged.append(message)
+
+    monkeypatch.setattr(sys, "argv", ["run.py"])
+    monkeypatch.setattr(run, "_run", lambda _args: None)
+    monkeypatch.setattr(
+        "app.core.single_instance.acquire_instance_lock",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        "app.core.single_instance.notify_running_instance",
+        lambda: False,
+    )
+    monkeypatch.setattr(
+        "app.core.logging_setup.get_logger",
+        lambda: FakeLogger(),
+    )
+
+    run.main()
+
+    assert logged == ["desktop_instance_busy"]

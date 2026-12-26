@@ -17,12 +17,18 @@ def main() -> None:
 
     setup_logging(debug=args.debug)
 
+    if args.no_window:
+        _run(args)
+        return
+
+    from app.core.logging_setup import get_logger
     from app.core.single_instance import acquire_instance_lock, notify_running_instance
 
-    # 桌面模式和 --no-window 都会读写同一个保险库，所以都要先抢锁
+    # 只限制桌面窗口，避免两只小羊和两份托盘同时出现
     instance_lock = acquire_instance_lock()
     if instance_lock is None:
-        notify_running_instance()
+        if not notify_running_instance():
+            get_logger().error("desktop_instance_busy")
         return
 
     try:
