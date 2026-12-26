@@ -2,7 +2,7 @@ import { $, localTodayIso, showToast } from "./ui.js";
 import { api } from "./api.js";
 import { bindAuth, hideAuthScreen, showAuthScreen } from "./auth.js";
 import { loadToday, quickAdd, removeTask, toggleTask } from "./today.js";
-import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage } from "./projects.js";
+import { openProjectEditor, openTaskEditor, renderProjectNav, renderProjectPage, renderUnassignedPage } from "./projects.js";
 import { closeDrawer } from "./drawer.js";
 import { renderSettingsPage } from "./settings.js";
 import { openSmartDrawer, receiveSmartDrop } from "./smart.js";
@@ -26,7 +26,7 @@ function setActiveNav() {
 function showView(name) {
   $("view-today").classList.toggle("hidden", name !== "today");
   $("view-weekly").classList.toggle("hidden", name !== "weekly");
-  $("view-project").classList.toggle("hidden", name !== "project");
+  $("view-project").classList.toggle("hidden", name !== "project" && name !== "unassigned");
   $("view-settings").classList.toggle("hidden", name !== "settings");
   const hideComposer = name === "settings" || name === "weekly";
   $("quick-add").classList.toggle("hidden", hideComposer);
@@ -57,7 +57,10 @@ async function refresh() {
   const seq = ++refreshSeq;
   try {
     handlers.defaultProjectId = state.view === "project" ? state.projectId : null;
-    await renderProjectNav(state.projectId, openProject);
+    await renderProjectNav(state.projectId, openProject, {
+      unassignedActive: state.view === "unassigned",
+      onOpenUnassigned: openUnassigned,
+    });
     if (seq !== refreshSeq) return;
     if (state.view === "today") {
       await loadToday(handlers);
@@ -67,6 +70,8 @@ async function refresh() {
       await renderSettingsPage();
     } else if (state.view === "project") {
       await renderProjectPage(state.projectId, handlers);
+    } else if (state.view === "unassigned") {
+      await renderUnassignedPage(handlers);
     }
     if (seq !== refreshSeq) return;
     setActiveNav();
@@ -95,6 +100,14 @@ function openProject(id) {
   state.view = "project";
   state.projectId = id;
   showView("project");
+  closeSidebar();
+  refresh();
+}
+
+function openUnassigned() {
+  state.view = "unassigned";
+  state.projectId = null;
+  showView("unassigned");
   closeSidebar();
   refresh();
 }
@@ -193,7 +206,7 @@ function bind() {
         await api.createTask(payload);
       } else {
         await quickAdd(title, dueDate, dueTime);
-        if (state.view !== "today") {
+        if (state.view !== "today" && state.view !== "unassigned") {
           openToday();
           input.value = "";
           resetQuickDue();
@@ -213,7 +226,7 @@ function bind() {
       const tag = document.activeElement && document.activeElement.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       event.preventDefault();
-      if (state.view === "project") openTaskEditor(null, handlers);
+      if (state.view === "project" || state.view === "unassigned") openTaskEditor(null, handlers);
       else $("quick-title").focus();
     }
     if (event.key === "Escape") {

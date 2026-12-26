@@ -37,6 +37,7 @@ export const api = {
     const query = new URLSearchParams();
     if (params.project_id != null) query.set("project_id", String(params.project_id));
     if (params.status) query.set("status", params.status);
+    if (params.unassigned) query.set("unassigned", "true");
     const suffix = query.toString() ? `?${query}` : "";
     return request(`/api/tasks${suffix}`);
   },

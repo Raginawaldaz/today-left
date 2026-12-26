@@ -3,11 +3,14 @@ import { $, clear, el, formatStampDate, showToast } from "./ui.js";
 import { renderTask } from "./today.js";
 import { closeDrawer, field, openDrawer } from "./drawer.js";
 
-export async function renderProjectNav(activeId, onOpen) {
+export async function renderProjectNav(activeId, onOpen, options = {}) {
   const projects = await api.projects();
   const archived = (await api.projects(true)).filter((item) => item.archived);
+  const unassigned = await api.tasks({ unassigned: true });
+  const openCount = unassigned.filter((task) => task.status === "todo").length;
   const nav = $("project-nav");
   clear(nav);
+  nav.append(unassignedButton(openCount, Boolean(options.unassignedActive), options.onOpenUnassigned));
   if (!projects.length) {
     nav.append(el("p", { className: "muted", text: "还没有项目" }));
   }
@@ -21,6 +24,21 @@ export async function renderProjectNav(activeId, onOpen) {
     }
   }
   return projects;
+}
+
+function unassignedButton(openCount, active, onOpen) {
+  const button = el("button", {
+    className: `project-link${active ? " is-active" : ""}`,
+    type: "button",
+    "data-unassigned": "true",
+  }, [
+    el("span", { text: "无项目" }),
+    el("span", { className: "project-count", text: String(openCount) }),
+  ]);
+  button.addEventListener("click", () => {
+    if (onOpen) onOpen();
+  });
+  return button;
 }
 
 function projectButton(project, activeId, onOpen) {
@@ -88,6 +106,29 @@ export async function renderProjectPage(projectId, handlers) {
   if (open.length) root.append(taskGroup("未完成", open, handlers));
   if (done.length) root.append(taskGroup("已完成", done, handlers));
   return project;
+}
+
+export async function renderUnassignedPage(handlers) {
+  const root = $("view-project");
+  clear(root);
+  $("page-title").textContent = "无项目";
+  $("date-label").textContent = "未归入项目的任务";
+  root.append(el("section", { className: "project-hero" }, [
+    el("p", { text: "这里收纳没有归入项目的任务，包括往日已完成的。可以打开编辑、改回未完成或删除。" }),
+  ]));
+
+  const tasks = await api.tasks({ unassigned: true });
+  const open = tasks.filter((task) => task.status === "todo");
+  const done = tasks.filter((task) => task.status === "done");
+  if (!tasks.length) {
+    root.append(el("div", { className: "empty" }, [
+      el("strong", { text: "还没有无项目的任务" }),
+      el("p", { text: "用上方输入框添加，或打开任务后把所属项目改成无项目。" }),
+    ]));
+    return;
+  }
+  if (open.length) root.append(taskGroup("未完成", open, handlers));
+  if (done.length) root.append(taskGroup("已完成", done, handlers));
 }
 
 function taskGroup(title, items, handlers) {

@@ -29,8 +29,9 @@ def today_board() -> dict:
 def list_tasks(
     project_id: int | None = Query(default=None),
     status: TaskStatus | None = Query(default=None),
+    unassigned: bool = Query(default=False),
 ) -> list[dict]:
-    return db.list_tasks(project_id=project_id, status=status)
+    return db.list_tasks(project_id=project_id, status=status, unassigned=unassigned)
 
 
 @router.post("/api/tasks", response_model=TaskOut, status_code=201)

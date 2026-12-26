@@ -2,7 +2,7 @@
   <img src="app/static/brand.png" width="128" alt="today-left" />
   <h1>today-left</h1>
   <p>What's left for today</p>
-  <p><a href="README-ZH.md">中文</a></p>
+  <p><a href="README-ZH.md">Chinese</a></p>
 </div>
 
 ## What it is
@@ -13,7 +13,7 @@ today-left is a daily to-do list that lives only on your computer. Sign in, and 
 - The Windows desktop app has a main window, a system tray icon, and a desktop sheep. The sheep shows your list, takes quick notes, reminds you when things are due, and can hand a task to a coding agent already installed on your machine.
 - Accounts and lists are encrypted on disk. There is no cloud sync.
 
-The interface is in Chinese. Interface labels are quoted below with a translation where it helps.
+The interface is in Chinese. This README uses English names for those labels.
 
 ## Quick start
 
@@ -73,6 +73,8 @@ Type a task in the box at the top and press Enter to add it. You can pick a due 
 
 The sidebar lets you create, edit, archive, and unarchive projects. Archived projects are kept in their own section. Deleting a project keeps its tasks; they become unassigned.
 
+The sidebar also has a fixed no-project entry for tasks that are not in a project, including ones finished on earlier days. You can open, reopen, or delete them there.
+
 A project (and the "no project" group on the weekly page) can be linked to a local folder. The weekly report then lists the files created or changed on the selected days; if the folder is a Git repository, it reads the commits instead. The folder is also the default working directory when you hand a task to an agent.
 
 Tasks can have linked files: when an agent runs a task, files it creates or changes in the working directory are recorded on the task automatically, and you can add or remove files by hand in the task editor (removing only deletes the record, never the file).
@@ -86,8 +88,8 @@ Pick this week, last week, the last 7 days, or a custom range. The page lists, d
 - Only your own commits are shown by default. Fill in your Git name and email on the Settings page; if you leave them empty, the repository's own Git config is used
 - You can add your unfinished tasks as reference
 - You can write your own requirements for the report; they are saved per account
-- With an LLM configured (or a local agent chosen in Settings), click "AI 生成周报" (generate with AI). You can edit the result
-- "导出 .txt" (export .txt) first asks the desktop window for a folder to save into
+- With an LLM configured (or a local agent chosen in Settings), click generate with AI. You can edit the result
+- Export as `.txt` first asks the desktop window for a folder to save into
 
 ## Smart capture and LLM
 
@@ -106,10 +108,10 @@ OpenAI-compatible endpoints work, for example:
 - Tongyi Qianwen: `https://dashscope.aliyuncs.com/compatible-mode/v1`
 - Local Ollama: `http://localhost:11434/v1`
 
-Once configured, click "智能录入" (smart capture) at the top of the Today page:
+Once configured, click smart capture at the top of the Today page:
 
 1. Paste text. If the model accepts images, you can also paste a screenshot with Ctrl+V, or drag or choose a PNG / JPG / WebP image
-2. Click "开始整理" (start). You get a draft with a project name, project notes, and to-dos
+2. Click start. You get a draft with a project name, project notes, and to-dos
 3. Review and edit it. You can merge into an existing project. Nothing is written to your list until you confirm
 
 The API Key is encrypted for the current account and is never shown on the page again. After you change the endpoint URL, enter the Key again. LLM settings are independent for each account.
@@ -118,7 +120,7 @@ Smart capture and the AI weekly report send what you entered (text, screenshots,
 
 ### No key? Use a local agent
 
-On the Settings page, choose "本机 Agent" (local agent) as the generation method instead of entering an endpoint and API Key. Pick an agent, a model, and a thinking level. Smart capture and the AI weekly report are then handled by that agent, and the result still lands in the same draft box or report box. Nothing is saved until you confirm. Switching methods does not erase a saved Key, and the choice is saved per account.
+On the Settings page, choose local agent as the generation method instead of entering an endpoint and API Key. Pick an agent, a model, and a thinking level. Smart capture and the AI weekly report are then handled by that agent, and the result still lands in the same draft box or report box. Nothing is saved until you confirm. Switching methods does not erase a saved Key, and the choice is saved per account.
 
 The supported agents are the same as for handing tasks to a local agent. Any that is installed can be chosen; the rest are greyed out in the list.
 
@@ -133,8 +135,8 @@ The supported agents are the same as for handing tasks to a local agent. Any tha
 
 - Register on first use. A username is 1 to 32 characters; a password is 8 to 128 characters
 - You must sign in every time the app starts. Login state is not kept
-- You can open several windows at once. Different accounts can sign in in different windows. If the same account is already open elsewhere, a second sign-in shows "该账户已在其他窗口打开"
-- On the login page you can check "记住我" (Remember me): the username and password are filled in next time, and you still click Sign in. The credentials are saved with the current Windows user's local protection
+- You can open several windows at once. Different accounts can sign in in different windows. If the same account is already open elsewhere, a second sign-in says that the account is already open in another window
+- On the login page you can check Remember me: the username and password are filled in next time, and you still click Sign in. The credentials are saved with the current Windows user's local protection
 - The account table stores passwords only as irreversible hashes
 - Each account's projects, tasks, and LLM settings are encrypted separately
 - If you forget the password, that account's data cannot be recovered
@@ -162,12 +164,12 @@ The sheep appears only in the Windows desktop app. It reads the current account'
 Click the sheep to open the Today card. It shows the same five groups as the main window, and you can mark items done right there. The composer at the bottom is for quick notes:
 
 - Enter saves a task; Shift+Enter inserts a line break
-- The first line can carry marks: `!高` `!中` `!低` set priority (high / medium / low); `#今天` `#明天` `#无` or `#2026-12-31` set the due date (today / tomorrow / none / a date); `@ProjectName` files the task under a project, which is created if missing
-- Without a date mark, the task is due today; `#无` means no due date
+- The first line can carry marks for priority (high / medium / low), due date (today / tomorrow / none / a date such as `#2026-12-31`), and `@ProjectName` to file the task under a project, which is created if missing. The exact tokens are listed in README-ZH.md
+- Without a date mark, the task is due today; the none-date mark means no due date
 
 ### Dropping content
 
-Drop text, a screenshot, or a `.txt` / `.md` file onto the sheep. The main window opens smart capture with the content prefilled; review it, then click "开始整理".
+Drop text, a screenshot, or a `.txt` / `.md` file onto the sheep. The main window opens smart capture with the content prefilled; review it, then click start.
 
 ### Behavior and appearance
 
@@ -180,7 +182,7 @@ The Settings page lets you:
 - Move it back to the center of the screen
 - Rename it and upload transparent PNG or WebP pictures
 
-The idle picture is required. The happy and urgent pictures are optional; missing ones use the idle picture. Uploads are trimmed of transparent edges and scaled to 360x360. The custom name and pictures are stored per machine, not per account, because the sheep is shown before login. The pictures are plain files in `data/pet_custom/`. "恢复默认小羊" (restore default sheep) brings back the original look and lines.
+The idle picture is required. The happy and urgent pictures are optional; missing ones use the idle picture. Uploads are trimmed of transparent edges and scaled to 360x360. The custom name and pictures are stored per machine, not per account, because the sheep is shown before login. The pictures are plain files in `data/pet_custom/`. Restore default sheep brings back the original look and lines.
 
 Closing the main window sends it to the tray, and the sheep stays on the desktop.
 
@@ -204,9 +206,9 @@ How it works:
 
 1. Install the official CLI and sign in to it in a terminal first; for WorkBuddy, the first hand-off opens a browser sign-in page automatically, so you do not need to find a terminal. today-left only launches these CLIs; it does not read or store their credentials
 2. Open the Today card and choose an agent. The list only shows the ones that can be started on this machine
-3. Click the hand-off button on a task ("交给它"), or press Ctrl+Enter in the bottom composer to send its text straight to the agent
+3. Click the hand-off button on a task, or press Ctrl+Enter in the bottom composer to send its text straight to the agent
 4. Working folder: if the task's project is linked to a local folder, that folder is used; otherwise you are asked to pick one. You confirm the folder and the prompt before it starts
-5. Progress and results appear in the Today card. A result can be copied, collapsed with `-`, and opened again with `+`. A running job can be cancelled. After a hand-off to Claude Code or WorkBuddy, that session shows up in the agent's own list, and the card can open it with "在 Agent 中打开"
+5. Progress and results appear in the Today card. A result can be copied, collapsed with `-`, and opened again with `+`. A running job can be cancelled. After a hand-off to Claude Code or WorkBuddy, that session shows up in the agent's own list, and the card can open it in the agent
 
 Keep in mind:
 

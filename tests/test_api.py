@@ -57,6 +57,31 @@ def test_project_and_task_crud(client):
     assert restored.json()["title"] == "改导航"
 
 
+def test_list_unassigned_tasks(client):
+    project = client.post("/api/projects", json={"name": "有项目"}).json()
+    assigned = client.post(
+        "/api/tasks",
+        json={"title": "项目任务", "project_id": project["id"]},
+    ).json()
+    loose = client.post("/api/tasks", json={"title": "无项目任务"}).json()
+
+    listed = client.get("/api/tasks", params={"unassigned": "true"}).json()
+    assert [item["id"] for item in listed] == [loose["id"]]
+    assert listed[0]["project_id"] is None
+
+    done = client.patch(f"/api/tasks/{loose['id']}", json={"status": "done"})
+    assert done.status_code == 200
+    after_done = client.get("/api/tasks?unassigned=true").json()
+    assert [item["id"] for item in after_done] == [loose["id"]]
+    assert after_done[0]["status"] == "done"
+
+    deleted = client.delete(f"/api/projects/{project['id']}")
+    assert deleted.status_code == 204
+    after_delete = client.get("/api/tasks", params={"unassigned": True}).json()
+    assert {item["id"] for item in after_delete} == {loose["id"], assigned["id"]}
+    assert all(item["project_id"] is None for item in after_delete)
+
+
 def test_delete_project_keeps_tasks(client):
     project = client.post("/api/projects", json={"name": "临时项目"}).json()
     task = client.post("/api/tasks", json={"title": "留下", "project_id": project["id"]}).json()

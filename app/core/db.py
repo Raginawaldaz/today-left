@@ -416,10 +416,17 @@ def get_task(task_id: int) -> dict[str, Any] | None:
     return _task_from_row(row) if row else None
 
 
-def list_tasks(project_id: int | None = None, status: TaskStatus | None = None) -> list[dict[str, Any]]:
+def list_tasks(
+    project_id: int | None = None,
+    status: TaskStatus | None = None,
+    unassigned: bool = False,
+) -> list[dict[str, Any]]:
+    """列出任务；unassigned 为真时只返回未归入项目的任务。"""
     clauses: list[str] = []
     params: list[Any] = []
-    if project_id is not None:
+    if unassigned:
+        clauses.append("tasks.project_id IS NULL")
+    elif project_id is not None:
         clauses.append("tasks.project_id = ?")
         params.append(project_id)
     if status is not None:
