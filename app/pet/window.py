@@ -326,11 +326,17 @@ def save_pet_state(
         ),
     }
     path = pet_state_path()
+    tmp = path.with_suffix(".json.tmp")
     try:
         data_dir()
-        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
     except OSError:
         get_logger().exception("pet_state_write_failed")
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            get_logger().exception("pet_state_tmp_cleanup_failed")
 
 
 def pet_enabled() -> bool:

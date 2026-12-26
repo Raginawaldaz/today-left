@@ -22,7 +22,6 @@ from app.due.summary import acknowledge_summary, collect_pending_summary
 from app.core.logging_setup import get_logger, is_debug, setup_logging
 from app.core.main import app
 from app.core.paths import icon_path
-from app.core.single_instance import ShowRequestListener
 from app.pet.desktop import PetDesktop
 from app.pet.window import (
     DUE_REMINDER_BUBBLE_S,
@@ -545,7 +544,6 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
     server = start_server(chosen)
     pet: PetDesktop | None = None
     watcher: DueReminderWatcher | None = None
-    show_listener: ShowRequestListener | None = None
     try:
         api = DesktopApi()
         window = webview.create_window(
@@ -564,16 +562,11 @@ def run_desktop(port: int = 0, debug: bool = False) -> None:
             api.bind_pet(pet)
         watcher = DueReminderWatcher(pet) if sys.platform == WINDOWS_PLATFORM else None
         bind_close_to_tray(window, pet, session, watcher)
-        # 再次启动程序时，由这里把已运行的窗口带到前面（含已隐藏到托盘的情况）
-        show_listener = ShowRequestListener(session.show_window)
-        show_listener.start()
         _start_webview()
     except Exception:
         get_logger().exception("desktop_window_failed")
         raise
     finally:
-        if show_listener is not None:
-            show_listener.stop()
         _stop_reminder_watcher(watcher)
         _shutdown_pet(pet)
         server.should_exit = True

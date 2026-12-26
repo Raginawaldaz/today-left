@@ -136,6 +136,22 @@ def test_pet_state_roundtrip(tmp_path, monkeypatch) -> None:
     assert "task" not in raw
 
 
+def test_pet_state_write_is_atomic(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    save_pet_state(hidden=False, x=10, y=20)
+    original = (tmp_path / "pet.json").read_text(encoding="utf-8")
+    assert not (tmp_path / "pet.json.tmp").exists()
+
+    def boom(self: object, _target: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pathlib.Path.replace", boom)
+    save_pet_state(hidden=True, x=30, y=40)
+
+    assert (tmp_path / "pet.json").read_text(encoding="utf-8") == original
+    assert not (tmp_path / "pet.json.tmp").exists()
+
+
 def test_pet_state_legacy_file_defaults_enabled(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
     (tmp_path / "pet.json").write_text(

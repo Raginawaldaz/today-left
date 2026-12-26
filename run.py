@@ -16,25 +16,7 @@ def main() -> None:
     from app.core.logging_setup import setup_logging
 
     setup_logging(debug=args.debug)
-
-    if args.no_window:
-        _run(args)
-        return
-
-    from app.core.logging_setup import get_logger
-    from app.core.single_instance import acquire_instance_lock, notify_running_instance
-
-    # 只限制桌面窗口，避免两只小羊和两份托盘同时出现
-    instance_lock = acquire_instance_lock()
-    if instance_lock is None:
-        if not notify_running_instance():
-            get_logger().error("desktop_instance_busy")
-        return
-
-    try:
-        _run(args)
-    finally:
-        instance_lock.release()
+    _run(args)
 
 
 def _run(args: argparse.Namespace) -> None:
