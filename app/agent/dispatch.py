@@ -133,7 +133,7 @@ def dispatch_prompt(
     harness_id: str = "",
     options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """把临时指令交给指定 harness。"""
+    """把临时指令交给指定 harness；校验通过后立刻记成今日任务。"""
     clean = str(text or "").strip()
     if not clean:
         return {"ok": False, "detail": EMPTY_PROMPT}
@@ -148,28 +148,39 @@ def dispatch_prompt(
             return {"ok": False, "detail": INVALID_WORKDIR}
         prompt = wrap_user_prompt(clean)
         chosen = resolve_harness_id(harness_id)
+        task_id = _record_prompt_open(clean)
         started = start_job(
             chosen,
             prompt,
             workdir,
+            task_id,
             options=_with_session_title(resolve_run_options(chosen, options), clean),
-            on_success=lambda _result: _record_prompt_done(clean),
+            on_success=lambda _result, recorded=task_id: _mark_prompt_done(recorded),
             on_files=_record_task_files,
         )
+        if not started.get("ok"):
+            db.delete_task(task_id)
         started["cwd"] = workdir
         return started
 
     return _safe_store(load)
 
 
-def _record_prompt_done(text: str) -> int | None:
-    """临时指令成功后记成今天已完成的任务，返回任务 id；已退出登录则跳过。"""
+def _record_prompt_open(text: str) -> int:
+    """把临时指令记成今天未完成的任务，返回任务 id。"""
     title, detail = split_quick_text(text)
+    created = db.create_task(title, detail, None, "medium", date.today())
+    return int(created["id"])
 
-    def write() -> int:
-        created = db.create_task(title, detail, None, "medium", date.today())
-        done = db.update_task(int(created["id"]), {"status": "done"})
-        return int((done or created)["id"])
+
+def _mark_prompt_done(task_id: int) -> int | None:
+    """临时指令成功后把已记下的任务标成完成；已退出登录则跳过。"""
+
+    def write() -> int | None:
+        done = db.update_task(int(task_id), {"status": "done"})
+        if done is None:
+            return None
+        return int(done["id"])
 
     try:
         return _call_store(write)

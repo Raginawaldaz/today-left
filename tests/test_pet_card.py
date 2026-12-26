@@ -119,6 +119,7 @@ def test_card_dispatch_prompt_needs_workdir(client, tmp_path) -> None:
     missing = api.dispatch_prompt("整理目录", "", "fake")
     assert missing["ok"] is False
     assert missing["need_workdir"] is True
+    assert api.snapshot()["due_today"] == []
     started = api.dispatch_prompt("整理目录", str(tmp_path), "fake")
     assert started["ok"] is True
     snap = _wait_job()
@@ -130,6 +131,31 @@ def test_card_dispatch_prompt_needs_workdir(client, tmp_path) -> None:
     assert done[0]["due_date"] == date.today().isoformat()
     status = api.agent_status()
     assert status["task_jobs"][str(done[0]["id"])]["result"]
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_prompt_is_recorded_while_running(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness(block=True)
+    set_harnesses_for_tests([fake])
+    api, _calls = _api()
+    started = api.dispatch_prompt("整理目录", str(tmp_path), "fake")
+    assert started["ok"] is True
+    assert fake.started.wait(timeout=2)
+    board = api.snapshot()
+    due = board["due_today"]
+    assert [item["title"] for item in due] == ["整理目录"]
+    assert due[0]["status"] == "todo"
+    assert due[0]["due_date"] == date.today().isoformat()
+    assert board["done_today"] == []
+    status = api.agent_status()
+    assert status["job"]["task_id"] == due[0]["id"]
+    fake.release.set()
+    snap = _wait_job()
+    assert snap["status"] == STATUS_SUCCEEDED
+    done = api.snapshot()["done_today"]
+    assert [item["id"] for item in done] == [due[0]["id"]]
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
 
@@ -148,15 +174,37 @@ def test_card_prompt_splits_long_text_into_title_and_detail(client, tmp_path) ->
     set_harnesses_for_tests(None)
 
 
-def test_card_prompt_failure_is_not_recorded(client, tmp_path) -> None:
+def test_card_prompt_failure_keeps_open_task(client, tmp_path) -> None:
     reset_job_runner_for_tests()
     set_harnesses_for_tests([FakeHarness(error="执行失败")])
     api, _calls = _api()
     assert api.dispatch_prompt("会失败的事", str(tmp_path), "fake")["ok"] is True
     snap = _wait_job()
     assert snap["status"] == STATUS_FAILED
-    assert snap["task_id"] is None
-    assert api.snapshot()["done_today"] == []
+    board = api.snapshot()
+    due = board["due_today"]
+    assert [item["title"] for item in due] == ["会失败的事"]
+    assert due[0]["status"] == "todo"
+    assert snap["task_id"] == due[0]["id"]
+    assert board["done_today"] == []
+    reset_job_runner_for_tests()
+    set_harnesses_for_tests(None)
+
+
+def test_card_prompt_busy_does_not_keep_unsent_task(client, tmp_path) -> None:
+    reset_job_runner_for_tests()
+    fake = FakeHarness(block=True)
+    set_harnesses_for_tests([fake])
+    api, _calls = _api()
+    assert api.dispatch_prompt("第一件", str(tmp_path), "fake")["ok"] is True
+    assert fake.started.wait(timeout=2)
+    busy = api.dispatch_prompt("第二件", str(tmp_path), "fake")
+    assert busy["ok"] is False
+    assert busy.get("busy") is True
+    titles = [item["title"] for item in api.snapshot()["due_today"]]
+    assert titles == ["第一件"]
+    fake.release.set()
+    _wait_job()
     reset_job_runner_for_tests()
     set_harnesses_for_tests(None)
 

@@ -571,6 +571,8 @@ async function confirmDispatch() {
   if (pending.kind === "prompt") {
     $("composer-text").value = "";
     resizeComposer();
+    await refresh();
+    return;
   }
   await refreshAgent();
 }
