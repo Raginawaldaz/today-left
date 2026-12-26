@@ -27,6 +27,7 @@ class Session:
     conn: sqlite3.Connection
     vault_lock: VaultLock | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
+    persist_on_close: bool = True
 
 
 _current: Session | None = None
@@ -96,12 +97,13 @@ def _close_locked() -> None:
 
 def _close_session(session: Session, keep_lock: VaultLock | None) -> None:
     with session.lock:
-        try:
-            from app.core.db import persist_session
+        if session.persist_on_close:
+            try:
+                from app.core.db import persist_session
 
-            persist_session(session)
-        except Exception:
-            get_logger().exception("vault_persist_on_close_failed")
+                persist_session(session)
+            except Exception:
+                get_logger().exception("vault_persist_on_close_failed")
         try:
             session.conn.close()
         except sqlite3.Error:

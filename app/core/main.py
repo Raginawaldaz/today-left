@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.agent.textgen import cleanup_stale_workdirs
 from app.core.accounts import init_store
+from app.core.db import cleanup_vault_tmp_files
 from app.core.logging_setup import get_logger, setup_logging
 from app.core.paths import static_dir
 from app.routers import auth, desktop, extract, projects, settings, tasks, weekly_report
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     setup_logging()
     logout_session()
     init_store()
+    cleanup_vault_tmp_files()
     cleanup_stale_workdirs()
     app = FastAPI(title="today-left", docs_url=None, redoc_url=None)
     app.add_middleware(LocalGuardMiddleware)

@@ -11,9 +11,9 @@ from typing import Any, Iterator
 
 from app.core.crypto import CryptoError, decrypt_bytes, encrypt_bytes
 from app.core.logging_setup import get_logger
-from app.core.paths import vault_path
+from app.core.paths import vault_path, vaults_dir
 from app.core.schemas import Priority, TaskStatus
-from app.core.session import Session, SessionError, require_session
+from app.core.session import Session, SessionError, logout_session, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 LLM_LOG_KEEP = 50
@@ -259,6 +259,17 @@ def persist_session(session: Session) -> None:
         raise
 
 
+def cleanup_vault_tmp_files() -> None:
+    """启动时清掉保险库目录里残留的加密临时文件。"""
+    try:
+        leftovers = list(vaults_dir().glob("*.bin.tmp"))
+    except OSError:
+        get_logger().exception("vault_tmp_scan_failed")
+        return
+    for tmp in leftovers:
+        _remove_vault_tmp(tmp)
+
+
 def _remove_vault_tmp(tmp: Path) -> None:
     last_error: OSError | None = None
     for _ in range(VAULT_FS_RETRIES):
@@ -291,23 +302,31 @@ def _restore_session_from_vault(session: Session) -> None:
 
 def _restore_session_from_memory_snapshot(
     session: Session, rollback_snapshot: bytes
-) -> None:
+) -> bool:
     try:
         _apply_memory_snapshot(session.conn, rollback_snapshot)
     except sqlite3.Error:
         get_logger().exception("vault_snapshot_restore_failed")
+        return False
+    return True
 
 
-def _recover_after_persist_failure(
-    session: Session, rollback_snapshot: bytes
-) -> None:
+def _discard_unrestored_session(session: Session) -> None:
+    """回滚都失败时丢掉内存库，避免把未落盘内容再写进保险库。"""
+    session.persist_on_close = False
+    logout_session()
+
+
+def _recover_after_persist_failure(session: Session, rollback_snapshot: bytes) -> None:
     _remove_vault_tmp(vault_path(session.account_id).with_suffix(".bin.tmp"))
     try:
         _restore_session_from_vault(session)
         return
     except (OSError, CryptoError, sqlite3.Error):
         get_logger().exception("vault_restore_after_persist_failed")
-    _restore_session_from_memory_snapshot(session, rollback_snapshot)
+    if _restore_session_from_memory_snapshot(session, rollback_snapshot):
+        return
+    _discard_unrestored_session(session)
 
 
 @contextmanager
