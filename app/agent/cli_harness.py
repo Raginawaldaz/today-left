@@ -377,11 +377,12 @@ def read_run(
     chunks: list[str] = []
     result_text = ""
     stderr_chunks: list[str] = []
+    stderr_errors: list[BaseException] = []
     code = -1
     stderr = ""
     stderr_thread = threading.Thread(
         target=_collect_stderr,
-        args=(proc, stderr_chunks),
+        args=(proc, stderr_chunks, stderr_errors),
         daemon=True,
     )
     timer = threading.Timer(timeout_s, cancel)
@@ -391,23 +392,40 @@ def read_run(
     try:
         try:
             result_text = _consume_stdout(proc, on_progress, chunks, parse_line)
+            code = proc.wait()
+            stderr_thread.join(timeout=TASKKILL_TIMEOUT_S)
+            if stderr_errors:
+                raise stderr_errors[0]
+            stderr = "".join(stderr_chunks)
+        except HarnessError:
+            raise
         except Exception as exc:
-            if proc.poll() is None:
-                cancel()
+            _cancel_if_running(proc, cancel)
             raise HarnessError("无法读取 Agent 输出") from exc
-        code = proc.wait()
-        stderr_thread.join(timeout=TASKKILL_TIMEOUT_S)
-        stderr = "".join(stderr_chunks)
     finally:
         timer.cancel()
-    if proc.returncode is None:
-        proc.wait()
+    _wait_if_needed(proc, cancel)
     if code != 0:
         raise HarnessError(failure_detail(stderr, result_text, code))
     final = result_text.strip() or "".join(chunks).strip()
     if not final:
         raise HarnessError(empty_result)
     return final
+
+
+def _wait_if_needed(proc: subprocess.Popen[str], cancel: Callable[[], None]) -> None:
+    if proc.returncode is not None:
+        return
+    try:
+        proc.wait()
+    except Exception as exc:
+        _cancel_if_running(proc, cancel)
+        raise HarnessError("无法读取 Agent 输出") from exc
+
+
+def _cancel_if_running(proc: subprocess.Popen[str], cancel: Callable[[], None]) -> None:
+    if proc.poll() is None:
+        cancel()
 
 
 def stop_process(proc: subprocess.Popen[str]) -> None:
@@ -454,11 +472,18 @@ def _consume_stdout(
     return result_text
 
 
-def _collect_stderr(proc: subprocess.Popen[str], chunks: list[str]) -> None:
+def _collect_stderr(
+    proc: subprocess.Popen[str],
+    chunks: list[str],
+    errors: list[BaseException],
+) -> None:
     stderr = proc.stderr
     if stderr is None:
         return
-    chunks.append(stderr.read() or "")
+    try:
+        chunks.append(stderr.read() or "")
+    except Exception as exc:
+        errors.append(exc)
 
 
 def _parse_assistant(payload: dict[str, Any]) -> tuple[str, str, str]:

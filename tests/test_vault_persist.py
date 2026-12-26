@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
 import pytest
 
 from app.core import db
-from app.core.paths import vault_path
+from app.core.paths import accounts_path, vault_path
 from app.core.session import is_logged_in, logout_session, require_session
 
 
@@ -63,3 +64,65 @@ def test_logout_logs_when_persist_fails(
     assert is_logged_in() is False
     assert "vault_persist_on_close_failed" in caplog.text
     assert client.get("/api/today").status_code == 401
+
+
+def test_first_persist_failure_rolls_back_without_vault(
+    raw_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(db, "_replace_with_retry", _fail_replace)
+    with pytest.raises(OSError, match="vault replace failed"):
+        raw_client.post(
+            "/api/auth/register",
+            json={
+                "username": "alice",
+                "password": "password1",
+                "password_confirm": "password1",
+            },
+        )
+    assert is_logged_in() is False
+    assert raw_client.get("/api/today").status_code == 401
+    account_id = json.loads(accounts_path().read_text(encoding="utf-8"))["accounts"][0][
+        "id"
+    ]
+    assert not vault_path(account_id).exists()
+
+
+def test_persist_failure_falls_back_to_memory_snapshot_when_disk_restore_fails(
+    client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    created = client.post("/api/tasks", json={"title": "已保存"})
+    assert created.status_code == 201
+
+    def fail_restore(_session: object) -> None:
+        raise OSError("vault unreadable")
+
+    monkeypatch.setattr(db, "_replace_with_retry", _fail_replace)
+    monkeypatch.setattr(db, "_restore_session_from_vault", fail_restore)
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(OSError, match="vault replace failed"):
+            client.post("/api/tasks", json={"title": "不该留下"})
+
+    titles = [item["title"] for item in client.get("/api/tasks").json()]
+    assert "已保存" in titles
+    assert "不该留下" not in titles
+    assert "vault_restore_after_persist_failed" in caplog.text
+
+
+def test_tmp_cleanup_logs_when_unlink_keeps_failing(
+    client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    session = require_session()
+    real_unlink = Path.unlink
+
+    def busy_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.suffix == ".tmp" or self.name.endswith(".bin.tmp"):
+            raise OSError("tmp busy")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(db, "_replace_with_retry", _fail_replace)
+    monkeypatch.setattr(Path, "unlink", busy_unlink)
+    monkeypatch.setattr(db.time, "sleep", lambda _seconds: None)
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(OSError, match="vault replace failed"):
+            db.persist_session(session)
+    assert "vault_tmp_cleanup_failed" in caplog.text

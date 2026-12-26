@@ -27,6 +27,8 @@ COMPLETED_DATE_LEN = 10
 UNASSIGNED_PROJECT_NAME = "无项目"
 TASK_FILES_MAX = 50
 TASK_FILE_MANUAL = "manual"
+VAULT_FS_RETRIES = 8
+VAULT_FS_RETRY_S = 0.05
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -233,13 +235,13 @@ def open_account_db(account_id: str, dek: bytes, *, create: bool) -> sqlite3.Con
 
 def _replace_with_retry(tmp: Path, path: Path) -> None:
     last_error: OSError | None = None
-    for _ in range(8):
+    for _ in range(VAULT_FS_RETRIES):
         try:
             tmp.replace(path)
             return
         except OSError as exc:
             last_error = exc
-            time.sleep(0.05)
+            time.sleep(VAULT_FS_RETRY_S)
     assert last_error is not None
     raise last_error
 
@@ -258,10 +260,25 @@ def persist_session(session: Session) -> None:
 
 
 def _remove_vault_tmp(tmp: Path) -> None:
-    try:
-        tmp.unlink(missing_ok=True)
-    except OSError:
-        get_logger().exception("vault_tmp_cleanup_failed")
+    last_error: OSError | None = None
+    for _ in range(VAULT_FS_RETRIES):
+        try:
+            tmp.unlink(missing_ok=True)
+            return
+        except OSError as exc:
+            last_error = exc
+            time.sleep(VAULT_FS_RETRY_S)
+    if last_error is not None:
+        get_logger().error(
+            "vault_tmp_cleanup_failed",
+            exc_info=(type(last_error), last_error, last_error.__traceback__),
+        )
+
+
+def _apply_memory_snapshot(conn: sqlite3.Connection, snapshot: bytes) -> None:
+    conn.deserialize(snapshot)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
 
 
 def _restore_session_from_vault(session: Session) -> None:
@@ -269,17 +286,28 @@ def _restore_session_from_vault(session: Session) -> None:
     path = vault_path(session.account_id)
     vault = path.read_bytes()
     snapshot = decrypt_bytes(bytes(session.dek), vault, session.account_id)
-    session.conn.deserialize(snapshot)
-    session.conn.row_factory = sqlite3.Row
-    session.conn.execute("PRAGMA foreign_keys = ON")
+    _apply_memory_snapshot(session.conn, snapshot)
 
 
-def _recover_after_persist_failure(session: Session) -> None:
+def _restore_session_from_memory_snapshot(
+    session: Session, rollback_snapshot: bytes
+) -> None:
+    try:
+        _apply_memory_snapshot(session.conn, rollback_snapshot)
+    except sqlite3.Error:
+        get_logger().exception("vault_snapshot_restore_failed")
+
+
+def _recover_after_persist_failure(
+    session: Session, rollback_snapshot: bytes
+) -> None:
     _remove_vault_tmp(vault_path(session.account_id).with_suffix(".bin.tmp"))
     try:
         _restore_session_from_vault(session)
+        return
     except (OSError, CryptoError, sqlite3.Error):
         get_logger().exception("vault_restore_after_persist_failed")
+    _restore_session_from_memory_snapshot(session, rollback_snapshot)
 
 
 @contextmanager
@@ -288,6 +316,7 @@ def connect() -> Iterator[sqlite3.Connection]:
     with session.lock:
         conn = session.conn
         before = conn.total_changes
+        rollback_snapshot = conn.serialize()
         committed = False
         try:
             yield conn
@@ -297,7 +326,7 @@ def connect() -> Iterator[sqlite3.Connection]:
                 persist_session(session)
         except Exception:
             if committed:
-                _recover_after_persist_failure(session)
+                _recover_after_persist_failure(session, rollback_snapshot)
             else:
                 conn.rollback()
             raise
