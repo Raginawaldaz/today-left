@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from app.core.crypto import CryptoError, decrypt_bytes, encrypt_bytes
+from app.core.logging_setup import get_logger
 from app.core.paths import vault_path
 from app.core.schemas import Priority, TaskStatus
 from app.core.session import Session, SessionError, require_session
@@ -248,8 +249,37 @@ def persist_session(session: Session) -> None:
     encrypted = encrypt_bytes(bytes(session.dek), snapshot, session.account_id)
     path = vault_path(session.account_id)
     tmp = path.with_suffix(".bin.tmp")
-    tmp.write_bytes(encrypted)
-    _replace_with_retry(tmp, path)
+    try:
+        tmp.write_bytes(encrypted)
+        _replace_with_retry(tmp, path)
+    except Exception:
+        _remove_vault_tmp(tmp)
+        raise
+
+
+def _remove_vault_tmp(tmp: Path) -> None:
+    try:
+        tmp.unlink(missing_ok=True)
+    except OSError:
+        get_logger().exception("vault_tmp_cleanup_failed")
+
+
+def _restore_session_from_vault(session: Session) -> None:
+    """用磁盘上最后一份成功写入的保险库覆盖内存库。"""
+    path = vault_path(session.account_id)
+    vault = path.read_bytes()
+    snapshot = decrypt_bytes(bytes(session.dek), vault, session.account_id)
+    session.conn.deserialize(snapshot)
+    session.conn.row_factory = sqlite3.Row
+    session.conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _recover_after_persist_failure(session: Session) -> None:
+    _remove_vault_tmp(vault_path(session.account_id).with_suffix(".bin.tmp"))
+    try:
+        _restore_session_from_vault(session)
+    except (OSError, CryptoError, sqlite3.Error):
+        get_logger().exception("vault_restore_after_persist_failed")
 
 
 @contextmanager
@@ -258,13 +288,18 @@ def connect() -> Iterator[sqlite3.Connection]:
     with session.lock:
         conn = session.conn
         before = conn.total_changes
+        committed = False
         try:
             yield conn
             conn.commit()
+            committed = True
             if conn.total_changes != before:
                 persist_session(session)
         except Exception:
-            conn.rollback()
+            if committed:
+                _recover_after_persist_failure(session)
+            else:
+                conn.rollback()
             raise
 
 

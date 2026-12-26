@@ -377,6 +377,8 @@ def read_run(
     chunks: list[str] = []
     result_text = ""
     stderr_chunks: list[str] = []
+    code = -1
+    stderr = ""
     stderr_thread = threading.Thread(
         target=_collect_stderr,
         args=(proc, stderr_chunks),
@@ -387,7 +389,12 @@ def read_run(
     stderr_thread.start()
     timer.start()
     try:
-        result_text = _consume_stdout(proc, on_progress, chunks, parse_line)
+        try:
+            result_text = _consume_stdout(proc, on_progress, chunks, parse_line)
+        except Exception as exc:
+            if proc.poll() is None:
+                cancel()
+            raise HarnessError("无法读取 Agent 输出") from exc
         code = proc.wait()
         stderr_thread.join(timeout=TASKKILL_TIMEOUT_S)
         stderr = "".join(stderr_chunks)

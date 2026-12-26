@@ -611,25 +611,29 @@ function composerKeydown(event) {
 }
 
 async function refresh() {
-  const client = api();
-  if (!client) return;
-  await refreshProfile();
-  const board = await client.snapshot();
-  if (!board || !board.logged_in) {
-    setLoggedIn(false);
-    $("card-title").textContent = "请先登录";
-    $("card-sub").textContent = "主窗口登录后可见";
+  try {
+    const client = api();
+    if (!client) return;
+    await refreshProfile();
+    const board = await client.snapshot();
+    if (!board || !board.logged_in) {
+      setLoggedIn(false);
+      $("card-title").textContent = "请先登录";
+      $("card-sub").textContent = "主窗口登录后可见";
+      return;
+    }
+    setLoggedIn(true);
+    const clientAgent = api();
+    if (clientAgent && typeof clientAgent.agent_status === "function") {
+      lastAgentPayload = await clientAgent.agent_status();
+    }
+    parkBottomStatus();
+    if (lastAgentPayload) renderHarnessSelect(lastAgentPayload);
+    renderBoard(board);
+    if (lastAgentPayload) renderAgentUi(lastAgentPayload);
+  } catch (_err) {
     return;
   }
-  setLoggedIn(true);
-  const clientAgent = api();
-  if (clientAgent && typeof clientAgent.agent_status === "function") {
-    lastAgentPayload = await clientAgent.agent_status();
-  }
-  parkBottomStatus();
-  if (lastAgentPayload) renderHarnessSelect(lastAgentPayload);
-  renderBoard(board);
-  if (lastAgentPayload) renderAgentUi(lastAgentPayload);
 }
 
 function bindUi() {
