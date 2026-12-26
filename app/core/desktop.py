@@ -22,6 +22,7 @@ from app.due.summary import acknowledge_summary, collect_pending_summary
 from app.core.logging_setup import get_logger, is_debug, setup_logging
 from app.core.main import app
 from app.core.paths import icon_path
+from app.core.remember_login import load_remembered_login
 from app.pet.desktop import PetDesktop
 from app.pet.window import (
     DUE_REMINDER_BUBBLE_S,
@@ -260,6 +261,26 @@ class DesktopApi:
         if selected is None:
             return {"ok": False, "cancelled": True}
         return {"ok": True, "paths": selected}
+
+    def remembered_login(self) -> dict[str, bool | str | None]:
+        """读取已记住的登录凭据，供桌面登录页回填。
+
+        Returns:
+            已记住时带用户名和密码；没有或读取失败时 remembered 为 False。
+        """
+        empty = {"remembered": False, "username": None, "password": None}
+        try:
+            loaded = load_remembered_login()
+        except Exception:
+            get_logger().exception("remember_login_desktop_read_failed")
+            return empty
+        if loaded is None:
+            return empty
+        return {
+            "remembered": True,
+            "username": loaded["username"],
+            "password": loaded["password"],
+        }
 
 
 class DesktopWindow(Protocol):

@@ -394,7 +394,6 @@ class AuthStatusOut(BaseModel):
 class RememberedLoginOut(BaseModel):
     remembered: bool
     username: str | None = None
-    password: str | None = None
 
 
 WEEKLY_REPORT_PROMPT_MAX = 8000

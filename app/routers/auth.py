@@ -8,10 +8,12 @@ from app.core import db
 from app.core.accounts import (
     AccountError,
     authenticate,
+    discard_unfinished_registration,
     has_accounts,
     normalize_username,
     register_account,
 )
+from app.core.logging_setup import get_logger
 from app.agent.job import cancel_job, clear_task_jobs
 from app.agent.textgen import cancel_text_jobs
 from app.core.remember_login import apply_remember_choice, remembered_login_payload
@@ -96,20 +98,37 @@ def remembered_login() -> dict:
     return remembered_login_payload()
 
 
+def _abort_failed_register(account_id: str | None) -> None:
+    if not account_id:
+        return
+    try:
+        discard_unfinished_registration(account_id)
+    except Exception:
+        get_logger().exception("register_rollback_failed")
+
+
 @router.post("/register", response_model=AuthStatusOut)
 def register(payload: RegisterRequest, response: Response) -> dict:
     if payload.password != payload.password_confirm:
         raise HTTPException(status_code=422, detail="两次输入的密码不一致")
+    account_id: str | None = None
     try:
         account, dek = register_account(payload.username, payload.password)
+        account_id = str(account["id"])
         _begin_session(account, dek, normalize_username(payload.username), create=True)
     except AccountError as exc:
+        _abort_failed_register(account_id)
         status = 409 if str(exc) == "用户名已存在" else 400
         raise HTTPException(status_code=status, detail=str(exc)) from exc
     except VaultBusyError as exc:
+        _abort_failed_register(account_id)
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SessionError as exc:
+        _abort_failed_register(account_id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        _abort_failed_register(account_id)
+        raise
     session = current_session()
     assert session is not None
     _set_session_cookie(response, session.token)

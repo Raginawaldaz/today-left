@@ -27,7 +27,8 @@ from app.core.crypto import (
     wrap_associated_data,
     wrap_dek,
 )
-from app.core.paths import accounts_path, vaults_dir
+from app.core.logging_setup import get_logger
+from app.core.paths import accounts_path, vault_path, vaults_dir
 from app.core.vault_lock import store_write_lock
 
 ACCOUNTS_VERSION = 2
@@ -308,6 +309,29 @@ def register_account(username: str, password: str) -> tuple[dict[str, Any], byte
         store["accounts"].append(account)
         _write_store(store)
         return account, dek
+
+
+def discard_unfinished_registration(account_id: str) -> None:
+    """注册未完成时去掉刚写入的账户行，并清掉可能留下的保险库文件。"""
+    key = str(account_id or "").strip()
+    if not key:
+        return
+    with store_write_lock():
+        store = _load_store_unlocked()
+        kept = [item for item in store["accounts"] if item.get("id") != key]
+        if len(kept) != len(store["accounts"]):
+            store["accounts"] = kept
+            _write_store(store)
+    _remove_unfinished_vault_files(key)
+
+
+def _remove_unfinished_vault_files(account_id: str) -> None:
+    path = vault_path(account_id)
+    for candidate in (path, path.with_suffix(".bin.tmp")):
+        try:
+            candidate.unlink(missing_ok=True)
+        except OSError:
+            get_logger().exception("unfinished_vault_cleanup_failed")
 
 
 def authenticate(username: str, password: str) -> tuple[dict[str, Any], bytes]:

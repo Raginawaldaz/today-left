@@ -77,14 +77,13 @@ def clear_remembered_login() -> None:
 
 
 def remembered_login_payload() -> dict[str, Any]:
-    """返回登录页填充用的公开结果；未记住时不含账号密码。"""
+    """返回登录页填充用的公开结果；只含是否记住和用户名。"""
     loaded = load_remembered_login()
     if loaded is None:
-        return {"remembered": False, "username": None, "password": None}
+        return {"remembered": False, "username": None}
     return {
         "remembered": True,
         "username": loaded["username"],
-        "password": loaded["password"],
     }
 
 

@@ -8,6 +8,7 @@ import threading
 from dataclasses import dataclass, field
 
 from app.core.crypto import wipe_bytes
+from app.core.logging_setup import get_logger
 from app.core.vault_lock import VaultLock, release_vault_lock
 
 SESSION_COOKIE = "today_left_session"
@@ -26,6 +27,7 @@ class Session:
     conn: sqlite3.Connection
     vault_lock: VaultLock | None = None
     lock: threading.RLock = field(default_factory=threading.RLock)
+    persist_on_close: bool = True
 
 
 _current: Session | None = None
@@ -95,6 +97,13 @@ def _close_locked() -> None:
 
 def _close_session(session: Session, keep_lock: VaultLock | None) -> None:
     with session.lock:
+        if session.persist_on_close:
+            try:
+                from app.core.db import persist_session
+
+                persist_session(session)
+            except Exception:
+                get_logger().exception("vault_persist_on_close_failed")
         try:
             session.conn.close()
         except sqlite3.Error:

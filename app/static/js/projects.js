@@ -174,7 +174,7 @@ export async function resolveDesktopMethod(name) {
 export async function pickGitRepoFolder(pathInput) {
   const chooser = await resolveDesktopMethod("choose_git_repo_directory");
   if (!chooser) {
-    showToast("当前环境请手动粘贴文件夹路径");
+    showToast("未能打开文件夹选择框，请手动粘贴路径");
     return;
   }
   try {
@@ -222,7 +222,7 @@ export function openFolderBinder(currentPath, save, onSaved) {
   openDrawer(currentPath ? "已关联文件夹" : "关联文件夹", [
     el("p", {
       className: "muted",
-      text: "选一个放工作文件的文件夹，比如存放文档、表格的目录。周报会列出所选日期里新建或修改过的文件，只保存本机路径，不会复制文件。如果它是 Git 仓库，则改为读取提交记录。桌面窗口可直接选择文件夹，浏览器模式请手动粘贴路径。",
+      text: "选一个放工作文件的文件夹，比如存放文档、表格的目录。周报会列出所选日期里新建或修改过的文件，只保存本机路径，不会复制文件。如果它是 Git 仓库，则改为读取提交记录。桌面窗口可直接选择文件夹；未能打开选择框时请手动粘贴路径。",
     }),
     el("div", { className: "git-bind-row" }, [
       pathInput,
@@ -411,7 +411,7 @@ function taskFilesSection(task) {
     onClick: async () => {
       const paths = await pickTaskFiles();
       if (paths === null) {
-        showToast("当前环境请手动粘贴文件路径");
+        showToast("未能打开文件选择框，请手动粘贴路径");
         return;
       }
       for (const path of paths) await addPath(path);

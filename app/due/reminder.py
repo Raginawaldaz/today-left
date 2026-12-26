@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from typing import Any
 
 from app.core import db
+from app.core.logging_setup import get_logger
 from app.core.session import is_logged_in
 
 SLOT_HOUR = 60
@@ -74,15 +75,22 @@ def reminder_message(title: str, seconds: float) -> str:
 
 
 def pending_slot(task: dict[str, Any], now: datetime) -> int | None:
-    """返回当前应提醒的档；无需提醒时返回 None。"""
+    """返回当前应提醒的档；无需提醒或截止时间非法时返回 None。"""
     if task.get("status") == "done":
         return None
     due_date = task.get("due_date")
     if due_date is None:
         return None
-    if isinstance(due_date, str):
-        due_date = date.fromisoformat(due_date[:10])
-    due_at = due_datetime(due_date, task.get("due_time"))
+    try:
+        if isinstance(due_date, str):
+            due_date = date.fromisoformat(due_date[:10])
+        due_at = due_datetime(due_date, task.get("due_time"))
+    except ValueError:
+        get_logger().error(
+            "due_reminder_invalid_due_time task_id=%s",
+            task.get("id"),
+        )
+        return None
     left = remaining_seconds(due_at, now)
     if left <= 0:
         return None
@@ -104,14 +112,21 @@ def collect_pending_reminders(now: datetime | None = None) -> list[DueReminder]:
     clock = now or datetime.now()
     pending: list[DueReminder] = []
     for task in db.list_tasks(status="todo"):
-        slot = pending_slot(task, clock)
-        if slot is None:
+        try:
+            slot = pending_slot(task, clock)
+            if slot is None:
+                continue
+            due_date = task["due_date"]
+            if isinstance(due_date, str):
+                due_date = date.fromisoformat(due_date[:10])
+            due_at = due_datetime(due_date, task.get("due_time"))
+            left = remaining_seconds(due_at, clock)
+        except ValueError:
+            get_logger().exception(
+                "due_reminder_invalid_due_time task_id=%s",
+                task.get("id"),
+            )
             continue
-        due_date = task["due_date"]
-        if isinstance(due_date, str):
-            due_date = date.fromisoformat(due_date[:10])
-        due_at = due_datetime(due_date, task.get("due_time"))
-        left = remaining_seconds(due_at, clock)
         pending.append(
             DueReminder(
                 task_id=int(task["id"]),

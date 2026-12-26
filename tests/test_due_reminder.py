@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from app.core.db import connect
 from app.due.reminder import (
     SLOT_HALF_HOUR,
     SLOT_HOUR,
@@ -143,3 +144,42 @@ def test_collect_skips_when_logged_out(client) -> None:
     client.post("/api/tasks", json={"title": "登录后才提醒", "due_date": today, "due_time": "18:00"})
     logout_session()
     assert collect_pending_reminders(datetime.now()) == []
+
+
+def test_pending_slot_skips_invalid_due_time() -> None:
+    task = {
+        "id": 9,
+        "status": "todo",
+        "due_date": date(2026, 12, 25),
+        "due_time": "25:99",
+        "reminded_60": False,
+        "reminded_30": False,
+    }
+    assert pending_slot(task, datetime(2026, 12, 25, 14, 10)) is None
+
+
+def test_collect_skips_invalid_due_time_and_keeps_valid(client) -> None:
+    due_clock = _due_after(45)
+    good = client.post(
+        "/api/tasks",
+        json={
+            "title": "合法提醒",
+            "due_date": due_clock.date().isoformat(),
+            "due_time": due_clock.strftime("%H:%M"),
+        },
+    ).json()
+    bad = client.post(
+        "/api/tasks",
+        json={
+            "title": "非法时间",
+            "due_date": due_clock.date().isoformat(),
+            "due_time": due_clock.strftime("%H:%M"),
+        },
+    ).json()
+    with connect() as conn:
+        conn.execute(
+            "UPDATE tasks SET due_time = ? WHERE id = ?",
+            ("25:99", bad["id"]),
+        )
+    pending = collect_pending_reminders(due_clock - timedelta(minutes=45))
+    assert [item.task_id for item in pending] == [good["id"]]

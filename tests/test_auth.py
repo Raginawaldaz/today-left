@@ -211,6 +211,26 @@ def test_register_persists_vault_once(
     assert vault_path(account_id).exists()
 
 
+def test_register_rolls_back_when_vault_lock_fails(
+    raw_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.routers import auth as auth_router
+
+    original_acquire = auth_router.acquire_vault_lock
+    monkeypatch.setattr(auth_router, "acquire_vault_lock", lambda _account_id: None)
+    blocked = _register(raw_client, "alice")
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"] == "该账户已在其他窗口打开"
+    store = json.loads(accounts_path().read_text(encoding="utf-8"))
+    assert store["accounts"] == []
+    assert raw_client.get("/api/today").status_code == 401
+
+    monkeypatch.setattr(auth_router, "acquire_vault_lock", original_acquire)
+    created = _register(raw_client, "alice")
+    assert created.status_code == 200
+    assert created.json()["logged_in"] is True
+
+
 def test_begin_session_logs_out_when_username_save_fails(
     raw_client, monkeypatch: pytest.MonkeyPatch
 ) -> None:

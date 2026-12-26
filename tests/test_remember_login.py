@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from app.core.desktop import DesktopApi
 from app.core.paths import accounts_path, remember_login_path
 from app.core.remember_login import (
     clear_remembered_login,
@@ -40,11 +41,12 @@ def test_clear_remembered_login(tmp_path, monkeypatch) -> None:
 def test_remembered_api_is_public_and_empty_by_default(raw_client) -> None:
     response = raw_client.get("/api/auth/remembered")
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert body == {
         "remembered": False,
         "username": None,
-        "password": None,
     }
+    assert "password" not in body
 
 
 def test_login_remember_fills_next_time(raw_client) -> None:
@@ -69,7 +71,7 @@ def test_login_remember_fills_next_time(raw_client) -> None:
     body = remembered.json()
     assert body["remembered"] is True
     assert body["username"] == "alice"
-    assert body["password"] == PASSWORD
+    assert "password" not in body
     raw = remember_login_path().read_bytes()
     assert PASSWORD.encode("utf-8") not in raw
     accounts = accounts_path().read_text(encoding="utf-8")
@@ -128,4 +130,17 @@ def test_failed_login_keeps_remembered_credentials(raw_client) -> None:
     remembered = raw_client.get("/api/auth/remembered").json()
     assert remembered["remembered"] is True
     assert remembered["username"] == "alice"
-    assert remembered["password"] == PASSWORD
+    assert "password" not in remembered
+
+
+def test_desktop_api_reads_remembered_login(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("TODAY_LEFT_DATA", str(tmp_path))
+    empty = DesktopApi().remembered_login()
+    assert empty == {"remembered": False, "username": None, "password": None}
+    assert save_remembered_login("alice", PASSWORD) is True
+    loaded = DesktopApi().remembered_login()
+    assert loaded == {
+        "remembered": True,
+        "username": "alice",
+        "password": PASSWORD,
+    }

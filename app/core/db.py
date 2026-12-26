@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from app.core.crypto import CryptoError, decrypt_bytes, encrypt_bytes
-from app.core.paths import vault_path
+from app.core.logging_setup import get_logger
+from app.core.paths import vault_path, vaults_dir
 from app.core.schemas import Priority, TaskStatus
-from app.core.session import Session, SessionError, require_session
+from app.core.session import Session, SessionError, logout_session, require_session
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 LLM_LOG_KEEP = 50
@@ -26,6 +27,8 @@ COMPLETED_DATE_LEN = 10
 UNASSIGNED_PROJECT_NAME = "无项目"
 TASK_FILES_MAX = 50
 TASK_FILE_MANUAL = "manual"
+VAULT_FS_RETRIES = 8
+VAULT_FS_RETRY_S = 0.05
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -232,13 +235,13 @@ def open_account_db(account_id: str, dek: bytes, *, create: bool) -> sqlite3.Con
 
 def _replace_with_retry(tmp: Path, path: Path) -> None:
     last_error: OSError | None = None
-    for _ in range(8):
+    for _ in range(VAULT_FS_RETRIES):
         try:
             tmp.replace(path)
             return
         except OSError as exc:
             last_error = exc
-            time.sleep(0.05)
+            time.sleep(VAULT_FS_RETRY_S)
     assert last_error is not None
     raise last_error
 
@@ -248,8 +251,82 @@ def persist_session(session: Session) -> None:
     encrypted = encrypt_bytes(bytes(session.dek), snapshot, session.account_id)
     path = vault_path(session.account_id)
     tmp = path.with_suffix(".bin.tmp")
-    tmp.write_bytes(encrypted)
-    _replace_with_retry(tmp, path)
+    try:
+        tmp.write_bytes(encrypted)
+        _replace_with_retry(tmp, path)
+    except Exception:
+        _remove_vault_tmp(tmp)
+        raise
+
+
+def cleanup_vault_tmp_files() -> None:
+    """启动时清掉保险库目录里残留的加密临时文件。"""
+    try:
+        leftovers = list(vaults_dir().glob("*.bin.tmp"))
+    except OSError:
+        get_logger().exception("vault_tmp_scan_failed")
+        return
+    for tmp in leftovers:
+        _remove_vault_tmp(tmp)
+
+
+def _remove_vault_tmp(tmp: Path) -> None:
+    last_error: OSError | None = None
+    for _ in range(VAULT_FS_RETRIES):
+        try:
+            tmp.unlink(missing_ok=True)
+            return
+        except OSError as exc:
+            last_error = exc
+            time.sleep(VAULT_FS_RETRY_S)
+    if last_error is not None:
+        get_logger().error(
+            "vault_tmp_cleanup_failed",
+            exc_info=(type(last_error), last_error, last_error.__traceback__),
+        )
+
+
+def _apply_memory_snapshot(conn: sqlite3.Connection, snapshot: bytes) -> None:
+    conn.deserialize(snapshot)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _restore_session_from_vault(session: Session) -> None:
+    """用磁盘上最后一份成功写入的保险库覆盖内存库。"""
+    path = vault_path(session.account_id)
+    vault = path.read_bytes()
+    snapshot = decrypt_bytes(bytes(session.dek), vault, session.account_id)
+    _apply_memory_snapshot(session.conn, snapshot)
+
+
+def _restore_session_from_memory_snapshot(
+    session: Session, rollback_snapshot: bytes
+) -> bool:
+    try:
+        _apply_memory_snapshot(session.conn, rollback_snapshot)
+    except sqlite3.Error:
+        get_logger().exception("vault_snapshot_restore_failed")
+        return False
+    return True
+
+
+def _discard_unrestored_session(session: Session) -> None:
+    """回滚都失败时丢掉内存库，避免把未落盘内容再写进保险库。"""
+    session.persist_on_close = False
+    logout_session()
+
+
+def _recover_after_persist_failure(session: Session, rollback_snapshot: bytes) -> None:
+    _remove_vault_tmp(vault_path(session.account_id).with_suffix(".bin.tmp"))
+    try:
+        _restore_session_from_vault(session)
+        return
+    except (OSError, CryptoError, sqlite3.Error):
+        get_logger().exception("vault_restore_after_persist_failed")
+    if _restore_session_from_memory_snapshot(session, rollback_snapshot):
+        return
+    _discard_unrestored_session(session)
 
 
 @contextmanager
@@ -258,13 +335,19 @@ def connect() -> Iterator[sqlite3.Connection]:
     with session.lock:
         conn = session.conn
         before = conn.total_changes
+        rollback_snapshot = conn.serialize()
+        committed = False
         try:
             yield conn
             conn.commit()
+            committed = True
             if conn.total_changes != before:
                 persist_session(session)
         except Exception:
-            conn.rollback()
+            if committed:
+                _recover_after_persist_failure(session, rollback_snapshot)
+            else:
+                conn.rollback()
             raise
 
 
