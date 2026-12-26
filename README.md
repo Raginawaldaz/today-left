@@ -73,7 +73,7 @@ Type a task in the box at the top and press Enter to add it. You can pick a due 
 
 The sidebar lets you create, edit, archive, and unarchive projects. Archived projects are kept in their own section. Deleting a project keeps its tasks; they become unassigned.
 
-The sidebar also has a fixed no-project entry for tasks that are not in a project, including ones finished on earlier days. You can open, reopen, or delete them there.
+When at least one task is not in a project, the sidebar shows a no-project entry for those tasks, including ones finished on earlier days. You can open, reopen, or delete them there. The entry is hidden when there are no unassigned tasks.
 
 A project (and the "no project" group on the weekly page) can be linked to a local folder. The weekly report then lists the files created or changed on the selected days; if the folder is a Git repository, it reads the commits instead. The folder is also the default working directory when you hand a task to an agent.
 

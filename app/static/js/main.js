@@ -57,11 +57,15 @@ async function refresh() {
   const seq = ++refreshSeq;
   try {
     handlers.defaultProjectId = state.view === "project" ? state.projectId : null;
-    await renderProjectNav(state.projectId, openProject, {
+    const nav = await renderProjectNav(state.projectId, openProject, {
       unassignedActive: state.view === "unassigned",
       onOpenUnassigned: openUnassigned,
     });
     if (seq !== refreshSeq) return;
+    if (state.view === "unassigned" && !nav.hasUnassigned) {
+      openToday();
+      return;
+    }
     if (state.view === "today") {
       await loadToday(handlers);
     } else if (state.view === "weekly") {

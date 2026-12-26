@@ -7,10 +7,13 @@ export async function renderProjectNav(activeId, onOpen, options = {}) {
   const projects = await api.projects();
   const archived = (await api.projects(true)).filter((item) => item.archived);
   const unassigned = await api.tasks({ unassigned: true });
+  const hasUnassigned = unassigned.length > 0;
   const openCount = unassigned.filter((task) => task.status === "todo").length;
   const nav = $("project-nav");
   clear(nav);
-  nav.append(unassignedButton(openCount, Boolean(options.unassignedActive), options.onOpenUnassigned));
+  if (hasUnassigned) {
+    nav.append(unassignedButton(openCount, Boolean(options.unassignedActive), options.onOpenUnassigned));
+  }
   if (!projects.length) {
     nav.append(el("p", { className: "muted", text: "还没有项目" }));
   }
@@ -23,7 +26,7 @@ export async function renderProjectNav(activeId, onOpen, options = {}) {
       nav.append(projectButton(project, activeId, onOpen));
     }
   }
-  return projects;
+  return { projects, hasUnassigned };
 }
 
 function unassignedButton(openCount, active, onOpen) {
