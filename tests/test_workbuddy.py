@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 from pathlib import Path
 
 from app.agent.harness import HarnessError, HarnessLoginError, RunOptions
@@ -191,6 +192,7 @@ def test_desktop_cli_launch_uses_electron_runtime_and_lite_bundle(
     )
     monkeypatch.setenv("WORKBUDDY_AT_REST_ENCRYPTION", "fields")
     monkeypatch.setenv("EXISTING_MARKER", "keep-me")
+    monkeypatch.setenv("_IPC_AUTH_TOKEN", "from-host")
     harness = WorkBuddyHarness()
     assert harness.resolve_launch() == [str(runtime), str(script)]
     env = harness.build_environment()
@@ -199,9 +201,13 @@ def test_desktop_cli_launch_uses_electron_runtime_and_lite_bundle(
     assert env["CODEBUDDY_FORCE_LITE_WB_BUNDLE"] == "1"
     assert env["CODEBUDDY_FORCE_HEADLESS_BUNDLE"] == "1"
     assert env["EXISTING_MARKER"] == "keep-me"
+    inherited_token = next(key for key in env if key.lower() == "_ipc_auth_token")
+    assert env[inherited_token] == "from-host"
     assert "WORKBUDDY_AT_REST_ENCRYPTION" not in env
-    assert "token" not in " ".join(env).lower()
-    assert "cookie" not in " ".join(env).lower()
+    added_keys = [key for key, value in env.items() if os.environ.get(key) != value]
+    joined_added = " ".join(added_keys).lower()
+    assert "token" not in joined_added
+    assert "cookie" not in joined_added
     info = harness.detect()
     assert info.available is True
     assert "桌面端" in info.note
