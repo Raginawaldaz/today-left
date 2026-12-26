@@ -28,6 +28,7 @@ from app.core.crypto import (
     wrap_dek,
 )
 from app.core.paths import accounts_path, vaults_dir
+from app.core.vault_lock import store_write_lock
 
 ACCOUNTS_VERSION = 2
 USERNAME_MIN = 1
@@ -77,11 +78,12 @@ def _now_iso() -> str:
 
 def init_store() -> None:
     vaults_dir()
-    path = accounts_path()
-    if not path.exists():
-        _write_store(_empty_store())
-        return
-    load_store()
+    with store_write_lock():
+        path = accounts_path()
+        if not path.exists():
+            _write_store(_empty_store())
+            return
+        _load_store_unlocked()
 
 
 def _empty_store() -> dict[str, Any]:
@@ -159,6 +161,11 @@ def _read_store() -> dict[str, Any]:
 
 
 def load_store() -> dict[str, Any]:
+    with store_write_lock():
+        return _load_store_unlocked()
+
+
+def _load_store_unlocked() -> dict[str, Any]:
     store = _read_store()
     if _migrate_store(store):
         _write_store(store)
@@ -174,7 +181,8 @@ def _write_store(store: dict[str, Any]) -> None:
 
 
 def has_accounts() -> bool:
-    return bool(load_store()["accounts"])
+    with store_write_lock():
+        return bool(_load_store_unlocked()["accounts"])
 
 
 def _hashes_equal(left: bytes, right: bytes) -> bool:
@@ -184,26 +192,28 @@ def _hashes_equal(left: bytes, right: bytes) -> bool:
 
 
 def find_account(username: str) -> dict[str, Any] | None:
-    store = load_store()
-    expected = _account_username_hash(store, username)
-    matched: dict[str, Any] | None = None
-    for item in store["accounts"]:
-        stored = item.get("username_hash")
-        if not stored:
-            continue
-        try:
-            actual = _unb64(str(stored))
-        except (ValueError, TypeError):
-            continue
-        if _hashes_equal(actual, expected):
-            matched = item
-    return matched
+    with store_write_lock():
+        store = _load_store_unlocked()
+        expected = _account_username_hash(store, username)
+        matched: dict[str, Any] | None = None
+        for item in store["accounts"]:
+            stored = item.get("username_hash")
+            if not stored:
+                continue
+            try:
+                actual = _unb64(str(stored))
+            except (ValueError, TypeError):
+                continue
+            if _hashes_equal(actual, expected):
+                matched = item
+        return matched
 
 
 def find_account_by_id(account_id: str) -> dict[str, Any] | None:
-    for item in load_store()["accounts"]:
-        if item.get("id") == account_id:
-            return item
+    with store_write_lock():
+        for item in _load_store_unlocked()["accounts"]:
+            if item.get("id") == account_id:
+                return item
     return None
 
 
@@ -270,67 +280,69 @@ def _upgrade_account_secrets(
 def register_account(username: str, password: str) -> tuple[dict[str, Any], bytes]:
     name = validate_username(username)
     secret = validate_password(password)
-    store = load_store()
-    name_hash = _account_username_hash(store, name)
-    for item in store["accounts"]:
-        stored = item.get("username_hash")
-        if stored and _hashes_equal(_unb64(str(stored)), name_hash):
-            raise AccountError("用户名已存在")
+    with store_write_lock():
+        store = _load_store_unlocked()
+        name_hash = _account_username_hash(store, name)
+        for item in store["accounts"]:
+            stored = item.get("username_hash")
+            if stored and _hashes_equal(_unb64(str(stored)), name_hash):
+                raise AccountError("用户名已存在")
 
-    params = kdf_params()
-    password_salt = new_salt()
-    wrap_salt = new_salt()
-    dek = new_dek()
-    wrap_key = derive_wrap_key(secret, wrap_salt, params)
-    account_id = secrets.token_hex(16)
-    account = {
-        "id": account_id,
-        "username_hash": _b64(name_hash),
-        "created_at": _now_iso(),
-        "password_salt": _b64(password_salt),
-        "password_hash": _b64(hash_password(secret, password_salt, params)),
-        "wrap_salt": _b64(wrap_salt),
-        "wrapped_dek": _b64(wrap_dek(wrap_key, dek, wrap_associated_data(account_id))),
-        "wrapped_dek_version": WRAP_DEK_VERSION,
-        "kdf": params,
-    }
-    store["accounts"].append(account)
-    _write_store(store)
-    return account, dek
+        params = kdf_params()
+        password_salt = new_salt()
+        wrap_salt = new_salt()
+        dek = new_dek()
+        wrap_key = derive_wrap_key(secret, wrap_salt, params)
+        account_id = secrets.token_hex(16)
+        account = {
+            "id": account_id,
+            "username_hash": _b64(name_hash),
+            "created_at": _now_iso(),
+            "password_salt": _b64(password_salt),
+            "password_hash": _b64(hash_password(secret, password_salt, params)),
+            "wrap_salt": _b64(wrap_salt),
+            "wrapped_dek": _b64(wrap_dek(wrap_key, dek, wrap_associated_data(account_id))),
+            "wrapped_dek_version": WRAP_DEK_VERSION,
+            "kdf": params,
+        }
+        store["accounts"].append(account)
+        _write_store(store)
+        return account, dek
 
 
 def authenticate(username: str, password: str) -> tuple[dict[str, Any], bytes]:
-    store = load_store()
-    expected_username = _account_username_hash(store, username)
-    account: dict[str, Any] | None = None
-    for item in store["accounts"]:
-        stored = item.get("username_hash")
-        if not stored:
-            continue
+    with store_write_lock():
+        store = _load_store_unlocked()
+        expected_username = _account_username_hash(store, username)
+        account: dict[str, Any] | None = None
+        for item in store["accounts"]:
+            stored = item.get("username_hash")
+            if not stored:
+                continue
+            try:
+                actual = _unb64(str(stored))
+            except (ValueError, TypeError):
+                continue
+            if _hashes_equal(actual, expected_username):
+                account = item
+
+        if account is None:
+            _dummy_verify(password)
+            raise AccountError("用户名或密码不正确")
+
+        params = _account_kdf(account)
+        salt = _unb64(str(account["password_salt"]))
+        expected = _unb64(str(account["password_hash"]))
+        if not verify_password(password, salt, expected, params):
+            raise AccountError("用户名或密码不正确")
+
+        wrap_salt = _unb64(str(account["wrap_salt"]))
+        wrapped = _unb64(str(account["wrapped_dek"]))
+        wrap_key = derive_wrap_key(password, wrap_salt, params)
         try:
-            actual = _unb64(str(stored))
-        except (ValueError, TypeError):
-            continue
-        if _hashes_equal(actual, expected_username):
-            account = item
-
-    if account is None:
-        _dummy_verify(password)
-        raise AccountError("用户名或密码不正确")
-
-    params = _account_kdf(account)
-    salt = _unb64(str(account["password_salt"]))
-    expected = _unb64(str(account["password_hash"]))
-    if not verify_password(password, salt, expected, params):
-        raise AccountError("用户名或密码不正确")
-
-    wrap_salt = _unb64(str(account["wrap_salt"]))
-    wrapped = _unb64(str(account["wrapped_dek"]))
-    wrap_key = derive_wrap_key(password, wrap_salt, params)
-    try:
-        dek = unwrap_dek(wrap_key, wrapped, _wrap_aad_for(account))
-    except CryptoError as exc:
-        raise AccountError("无法打开该账户的数据") from exc
-    if _needs_secret_upgrade(account):
-        _upgrade_account_secrets(store, account, password, dek)
-    return account, dek
+            dek = unwrap_dek(wrap_key, wrapped, _wrap_aad_for(account))
+        except CryptoError as exc:
+            raise AccountError("无法打开该账户的数据") from exc
+        if _needs_secret_upgrade(account):
+            _upgrade_account_secrets(store, account, password, dek)
+        return account, dek

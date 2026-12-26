@@ -133,6 +133,7 @@ The supported agents are the same as for handing tasks to a local agent. Any tha
 
 - Register on first use. A username is 1 to 32 characters; a password is 8 to 128 characters
 - You must sign in every time the app starts. Login state is not kept
+- You can open several windows at once. Different accounts can sign in in different windows. If the same account is already open elsewhere, a second sign-in shows "该账户已在其他窗口打开"
 - On the login page you can check "记住我" (Remember me): the username and password are filled in next time, and you still click Sign in. The credentials are saved with the current Windows user's local protection
 - The account table stores passwords only as irreversible hashes
 - Each account's projects, tasks, and LLM settings are encrypted separately

@@ -23,6 +23,13 @@ from app.core.session import (
     logout_session,
     start_session,
 )
+from app.core.vault_lock import (
+    VaultBusyError,
+    VaultLock,
+    acquire_vault_lock,
+    release_vault_lock,
+    vault_busy_message,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -48,10 +55,26 @@ def _clear_session_cookie(response: Response) -> None:
     response.delete_cookie(SESSION_COOKIE, path="/")
 
 
+def _release_unused_vault_lock(account_id: str, vault_lock: VaultLock) -> None:
+    current = current_session()
+    if current is not None and current.account_id == account_id:
+        if current.vault_lock is vault_lock:
+            return
+    release_vault_lock(vault_lock)
+
+
 def _begin_session(account: dict, dek: bytes, username: str, *, create: bool) -> None:
-    conn = db.open_account_db(str(account["id"]), dek, create=create)
+    account_id = str(account["id"])
+    vault_lock = acquire_vault_lock(account_id)
+    if vault_lock is None:
+        raise VaultBusyError(vault_busy_message())
     try:
-        session = start_session(str(account["id"]), username, dek, conn)
+        conn = db.open_account_db(account_id, dek, create=create)
+    except Exception:
+        _release_unused_vault_lock(account_id, vault_lock)
+        raise
+    try:
+        session = start_session(account_id, username, dek, conn, vault_lock=vault_lock)
         stored = db.load_account_username()
         if stored:
             session.username = stored
@@ -83,6 +106,8 @@ def register(payload: RegisterRequest, response: Response) -> dict:
     except AccountError as exc:
         status = 409 if str(exc) == "用户名已存在" else 400
         raise HTTPException(status_code=status, detail=str(exc)) from exc
+    except VaultBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SessionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     session = current_session()
@@ -101,6 +126,8 @@ def login(payload: LoginRequest, response: Response) -> dict:
         detail = str(exc)
         status = 400 if detail == "无法打开该账户的数据" else 401
         raise HTTPException(status_code=status, detail=detail) from exc
+    except VaultBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SessionError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     session = current_session()

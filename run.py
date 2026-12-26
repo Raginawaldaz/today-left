@@ -16,19 +16,7 @@ def main() -> None:
     from app.core.logging_setup import setup_logging
 
     setup_logging(debug=args.debug)
-
-    from app.core.single_instance import acquire_instance_lock, notify_running_instance
-
-    # 桌面模式和 --no-window 都会读写同一个保险库，所以都要先抢锁
-    instance_lock = acquire_instance_lock()
-    if instance_lock is None:
-        notify_running_instance()
-        return
-
-    try:
-        _run(args)
-    finally:
-        instance_lock.release()
+    _run(args)
 
 
 def _run(args: argparse.Namespace) -> None:
