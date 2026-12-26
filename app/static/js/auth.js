@@ -22,13 +22,41 @@ function showError(message) {
   node.classList.remove("hidden");
 }
 
+function desktopRememberedMethod() {
+  const method = window.pywebview && window.pywebview.api && window.pywebview.api.remembered_login;
+  return typeof method === "function" ? method : null;
+}
+
+async function resolveDesktopRememberedMethod() {
+  const ready = desktopRememberedMethod();
+  if (ready) return ready;
+  await new Promise((resolve) => {
+    if (desktopRememberedMethod()) {
+      resolve();
+      return;
+    }
+    const timer = window.setTimeout(resolve, 3000);
+    window.addEventListener("pywebviewready", () => {
+      window.clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+  return desktopRememberedMethod();
+}
+
 async function fillRemembered() {
   $("auth-remember").checked = false;
+  $("auth-password").value = "";
   try {
-    const remembered = await api.rememberedLogin();
+    const desktopMethod = await resolveDesktopRememberedMethod();
+    const remembered = desktopMethod
+      ? await desktopMethod()
+      : await api.rememberedLogin();
     if (!remembered || !remembered.remembered) return;
     $("auth-username").value = remembered.username || "";
-    $("auth-password").value = remembered.password || "";
+    if (desktopMethod) {
+      $("auth-password").value = remembered.password || "";
+    }
     $("auth-remember").checked = true;
   } catch (_error) {
     $("auth-remember").checked = false;
