@@ -284,9 +284,23 @@ h1 { margin: 2px 0 0; font-size: 28px; letter-spacing: -0.03em; }
   background: var(--surface-2);
 }
 .dropzone.is-over { border-color: var(--accent); }
-.shot-preview { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.file-preview { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
 .shot-card { width: 112px; display: flex; flex-direction: column; gap: 6px; }
 .shot-card img { width: 112px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.file-card {
+  width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.file-badge { color: var(--accent); font-size: 12px; font-weight: 700; }
+.file-name { font-size: 13px; }
+.file-size { font-size: 11px; }
 
 .weekly-toolbar, .weekly-card {
   background: var(--surface);

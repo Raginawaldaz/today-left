@@ -291,6 +291,28 @@ def test_extract_goes_through_agent_with_image(client, agent, monkeypatch):
     assert list_llm_logs()[0]["base_url"] == "agent:fake"
 
 
+def test_extract_agent_receives_documents_with_images(client, agent, monkeypatch):
+    _use_agent(client)
+    captured: dict = {}
+
+    def fake_run(agent_id, document, images, model, effort):
+        captured.update(document=document, images=images)
+        return DRAFT_JSON
+
+    monkeypatch.setattr(llm, "run_text_agent", fake_run)
+    response = client.post(
+        "/api/extract",
+        data={"text": "改导航"},
+        files=[
+            ("images", ("shot.png", b"\x89PNG\r\n\x1a\n", "image/png")),
+            ("documents", ("plan.txt", "文档里的补充任务".encode(), "text/plain")),
+        ],
+    )
+    assert response.status_code == 200
+    assert "改导航" in captured["document"] and "文档里的补充任务" in captured["document"]
+    assert captured["images"][0][0] == "image/png"
+
+
 def test_extract_reports_unavailable_agent(client, agent):
     _use_agent(client)
     agent.available = False

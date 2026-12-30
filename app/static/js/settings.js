@@ -170,8 +170,8 @@ export async function renderSettingsPage() {
     apiBox.classList.toggle("hidden", agentMode);
     agentBox.classList.toggle("hidden", !agentMode);
     privacy.textContent = agentMode
-      ? "Agent 只负责整理文字，结果要你确认后才写入清单。但它按平时的权限运行，可能读写文件、执行命令，请只把你信任的内容交给它。文字和截图会发给该 Agent 背后的模型服务，Agent 可能在本机留下会话记录，不在今日清单的加密库里。"
-      : "智能录入会把文字、截图和已有项目名发给你填写的服务商，周报会发送选中的任务和提交。";
+      ? "Agent 只负责整理文字，结果要你确认后才写入清单。但它按平时的权限运行，可能读写文件、执行命令，请只把你信任的内容交给它。文字、图片和文档正文会发给该 Agent 背后的模型服务，Agent 可能在本机留下会话记录，不在今日清单的加密库里。"
+      : "智能录入会把文字、图片、文档正文和已有项目名发给你填写的服务商，周报会发送选中的任务和提交。";
     if (agentMode && !agentState.loaded) loadAgents();
   }
 
