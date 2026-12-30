@@ -235,7 +235,7 @@ def extract_from_text(
 ) -> ExtractDraft:
     images = images or []
     if not text.strip() and not images:
-        raise LLMError("请先输入文字或截图")
+        raise LLMError("请先输入文字、图片或文档")
     status = public_settings()
     if images and not status["ai_supports_vision"]:
         raise LLMError(vision_unsupported_detail(status))

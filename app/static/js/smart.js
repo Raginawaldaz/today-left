@@ -3,6 +3,15 @@ import { $, el, showToast } from "./ui.js";
 import { closeDrawer, drawerOpen, drawerTitle, openDrawer } from "./drawer.js";
 
 const SMART_TITLE = "智能录入";
+const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+const IMAGE_SUFFIXES = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+const DOCUMENT_SUFFIXES = new Set([".docx", ".xlsx", ".pptx", ".txt", ".md", ".csv", ".pdf"]);
+const DOCUMENT_ACCEPT = ".docx,.xlsx,.pptx,.txt,.md,.csv,.pdf";
+const FULL_ACCEPT = `.png,.jpg,.jpeg,.webp,${DOCUMENT_ACCEPT}`;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+const MAX_IMAGES = 4;
+const MAX_DOCUMENTS = 4;
 
 let abortController = null;
 let activeSmart = null;
@@ -27,6 +36,24 @@ function fillSmart(target, incoming) {
   if (images.length) target.addFiles(images.map(base64ToFile));
   for (const note of (incoming && incoming.notes) || []) showToast(note);
   target.text.focus();
+}
+
+function fileSuffix(file) {
+  const name = (file.name || "").toLowerCase();
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 ? name.slice(dot) : "";
+}
+
+function fileKind(file) {
+  const suffix = fileSuffix(file);
+  if (IMAGE_SUFFIXES.has(suffix) && IMAGE_MIMES.has((file.type || "").toLowerCase())) return "image";
+  if (DOCUMENT_SUFFIXES.has(suffix)) return "document";
+  return "";
+}
+
+function formatFileSize(size) {
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.ceil(size / 1024))} KB`;
 }
 
 export function receiveSmartDrop(incoming) {
@@ -68,8 +95,8 @@ export async function openSmartDrawer(handlers, incoming = null) {
   const text = el("textarea", {
     maxlength: "20000",
     placeholder: status.ai_supports_vision
-      ? "粘贴文字或截图。确认前可以再改。"
-      : "粘贴需求、聊天记录或随手记下的事项。确认前可以再改。",
+      ? "粘贴文字，或添加截图和文档。确认前可以再改。"
+      : "粘贴需求、聊天记录或随手记下的事项，也可以添加文档。确认前可以再改。",
   });
   text.rows = 8;
   const statusLine = el("p", {
@@ -79,67 +106,107 @@ export async function openSmartDrawer(handlers, incoming = null) {
       : `${notReady}。拖入的内容已填入，配置后才能整理。`,
   });
   const draftBox = el("div", { className: "draft-box" });
-  const shots = [];
-  const preview = el("div", { className: "shot-preview" });
-  const fileInput = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp", multiple: "true" });
+  const attachments = [];
+  const preview = el("div", { className: "file-preview" });
+  const fileInput = el("input", {
+    type: "file",
+    accept: status.ai_supports_vision ? FULL_ACCEPT : DOCUMENT_ACCEPT,
+    multiple: "true",
+  });
   fileInput.classList.add("hidden");
   const drop = el("div", { className: "dropzone" });
-
-  if (status.ai_supports_vision) {
-    drop.append(
-      el("p", { text: "把截图拖到这里，或 Ctrl+V 粘贴，也可以选择图片。" }),
-      el("button", { className: "btn btn-ghost", type: "button", text: "选择图片", onClick: () => fileInput.click() }),
-      fileInput,
-      preview,
-    );
-  } else {
+  drop.append(
+    el("p", {
+      text: status.ai_supports_vision
+        ? "把图片或文档拖到这里，也可以 Ctrl+V 粘贴截图。"
+        : "把文档拖到这里，也可以直接输入文字。",
+    }),
+    el("p", {
+      className: "muted",
+      text: "支持 PNG、JPG、WebP，以及 DOCX、XLSX、PPTX、TXT、MD、CSV、PDF。图片最多 4 张（单张 10MB），文档最多 4 个（单个 20MB）；PDF 仅支持文本型。",
+    }),
+  );
+  if (!status.ai_supports_vision) {
     drop.append(el("p", {
       className: "muted",
       text: viaAgent
-        ? `${status.ai_label} 当前不可用，暂时不能识别截图。`
-        : "当前模型不支持图片。如需识别截图，请在设置里勾选支持图片输入。",
+        ? `${status.ai_label} 当前不支持图片；仍可上传文档。`
+        : "当前模型不支持图片；仍可上传文档。如需识别图片，请在设置里勾选支持图片输入。",
     }));
   }
+  drop.append(
+    el("button", { className: "btn btn-ghost", type: "button", text: "选择文件", onClick: () => fileInput.click() }),
+    fileInput,
+    preview,
+  );
 
   const submit = el("button", { className: "btn btn-primary", type: "button", text: "开始整理" });
   const cancel = el("button", { className: "btn btn-ghost hidden", type: "button", text: "取消识别" });
 
-  function redrawShots() {
+  function redrawAttachments() {
     preview.replaceChildren();
-    shots.forEach((shot, index) => {
-      const img = el("img", { alt: shot.file.name || "截图" });
-      img.src = shot.url;
+    attachments.forEach((attachment, index) => {
       const remove = el("button", { className: "btn btn-ghost", type: "button", text: "移除" });
       remove.addEventListener("click", () => {
-        URL.revokeObjectURL(shot.url);
-        shots.splice(index, 1);
-        redrawShots();
+        if (attachment.url) URL.revokeObjectURL(attachment.url);
+        attachments.splice(index, 1);
+        redrawAttachments();
       });
-      preview.append(el("div", { className: "shot-card" }, [img, remove]));
+      if (attachment.kind === "image") {
+        const img = el("img", { alt: attachment.file.name || "图片" });
+        img.src = attachment.url;
+        preview.append(el("div", { className: "shot-card" }, [img, remove]));
+      } else {
+        const name = attachment.file.name || "文档";
+        preview.append(el("div", { className: "file-card" }, [
+          el("div", { className: "file-badge", text: fileSuffix(attachment.file).slice(1).toUpperCase() }),
+          el("div", { className: "file-name", text: name, title: name }),
+          el("div", { className: "file-size muted", text: formatFileSize(attachment.file.size) }),
+          remove,
+        ]));
+      }
     });
   }
 
   function addFiles(fileList) {
-    if (!status.ai_supports_vision) {
-      showToast("当前模型不支持图片");
-      return;
-    }
-    for (const file of fileList) {
-      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-        showToast("图片只支持 PNG、JPG、WebP");
+    for (const file of Array.from(fileList || [])) {
+      const kind = fileKind(file);
+      if (!kind) {
+        showToast(`${file.name || "该文件"}：不支持的文件格式`);
         continue;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        showToast("单张图片不能超过 10MB");
-        continue;
+      const imageCount = attachments.filter((item) => item.kind === "image").length;
+      const documentCount = attachments.filter((item) => item.kind === "document").length;
+      if (kind === "image") {
+        if (!status.ai_supports_vision) {
+          showToast("当前模型不支持图片，可上传文档或输入文字");
+          continue;
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          showToast("单张图片不能超过 10MB");
+          continue;
+        }
+        if (imageCount >= MAX_IMAGES) {
+          showToast("一次最多 4 张图片");
+          continue;
+        }
+      } else {
+        if (file.size > MAX_DOCUMENT_BYTES) {
+          showToast("单个文档不能超过 20MB");
+          continue;
+        }
+        if (documentCount >= MAX_DOCUMENTS) {
+          showToast("一次最多 4 个文档");
+          continue;
+        }
       }
-      if (shots.length >= 4) {
-        showToast("一次最多 4 张图片");
-        break;
-      }
-      shots.push({ file, url: URL.createObjectURL(file) });
+      attachments.push({
+        file,
+        kind,
+        url: kind === "image" ? URL.createObjectURL(file) : null,
+      });
     }
-    redrawShots();
+    redrawAttachments();
   }
 
   submit.addEventListener("click", () => runExtract());
@@ -185,8 +252,8 @@ export async function openSmartDrawer(handlers, incoming = null) {
       showToast(notReady);
       return;
     }
-    if (!text.value.trim() && !shots.length) {
-      showToast("请先输入文字或截图");
+    if (!text.value.trim() && !attachments.length) {
+      showToast("请先输入文字、图片或文档");
       return;
     }
     abortController = new AbortController();
@@ -203,10 +270,13 @@ export async function openSmartDrawer(handlers, incoming = null) {
     draftBox.replaceChildren();
     try {
       let draft;
-      if (shots.length) {
+      if (attachments.length) {
         const form = new FormData();
         form.append("text", text.value);
-        for (const shot of shots) form.append("images", shot.file, shot.file.name || "shot.png");
+        for (const attachment of attachments) {
+          const field = attachment.kind === "image" ? "images" : "documents";
+          form.append(field, attachment.file, attachment.file.name || "file");
+        }
         draft = await api.extractForm(form, abortController.signal);
       } else {
         draft = await api.extract({ text: text.value }, abortController.signal);
@@ -214,8 +284,8 @@ export async function openSmartDrawer(handlers, incoming = null) {
       statusLine.textContent = "请检查草稿，确认后再保存。";
       renderDraft(draftBox, draft, openHandlers);
     } catch (error) {
-      if (error.name === "AbortError") statusLine.textContent = "已取消。原文和截图还在，可以再试。";
-      else statusLine.textContent = error.message || "识别失败，原文还在。";
+      if (error.name === "AbortError") statusLine.textContent = "已取消。原文和文件还在，可以再试。";
+      else statusLine.textContent = error.message || "识别失败，原文和文件还在。";
     } finally {
       window.clearInterval(timer);
       submit.disabled = false;

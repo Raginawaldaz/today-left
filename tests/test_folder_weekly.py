@@ -171,6 +171,47 @@ def test_extract_rejects_unsafe_or_unsupported(tmp_path: Path):
     assert doc_text.is_readable("a.pdf") is False
 
 
+def test_extract_capture_supports_documents_and_text_pdf(tmp_path: Path, pdf_factory):
+    note = _touch(tmp_path / "plan.txt", "明天完成首页")
+    docx = _docx(tmp_path / "plan.docx", "季度计划", "拆分任务")
+    pdf = tmp_path / "plan.pdf"
+    pdf.write_bytes(pdf_factory("Quarterly roadmap"))
+    assert doc_text.extract_capture_text(str(note)) == "明天完成首页"
+    assert doc_text.extract_capture_text(str(docx)) == "季度计划\n拆分任务"
+    assert "Quarterly roadmap" in doc_text.extract_capture_text(str(pdf))
+
+
+def test_extract_capture_rejects_empty_broken_and_scanned_files(tmp_path: Path, pdf_factory):
+    empty = _touch(tmp_path / "empty.txt", "")
+    broken = tmp_path / "broken.docx"
+    broken.write_bytes(b"not a zip")
+    blank_pdf = tmp_path / "blank.pdf"
+    blank_pdf.write_bytes(pdf_factory(None))
+    broken_pdf = tmp_path / "broken.pdf"
+    broken_pdf.write_bytes(b"not a pdf")
+
+    with pytest.raises(doc_text.DocumentTextError, match="没有可提取"):
+        doc_text.extract_capture_text(str(empty))
+    with pytest.raises(doc_text.DocumentTextError, match="损坏"):
+        doc_text.extract_capture_text(str(broken))
+    with pytest.raises(doc_text.DocumentTextError, match="扫描件"):
+        doc_text.extract_capture_text(str(blank_pdf))
+    with pytest.raises(doc_text.DocumentTextError, match="损坏"):
+        doc_text.extract_capture_text(str(broken_pdf))
+
+
+def test_extract_capture_rejects_encrypted_and_long_pdf(tmp_path: Path, pdf_factory):
+    encrypted = tmp_path / "encrypted.pdf"
+    encrypted.write_bytes(pdf_factory(None, password="secret"))
+    long_pdf = tmp_path / "long.pdf"
+    long_pdf.write_bytes(pdf_factory(None, page_count=doc_text.MAX_PDF_PAGES + 1))
+
+    with pytest.raises(doc_text.DocumentTextError, match="加密"):
+        doc_text.extract_capture_text(str(encrypted))
+    with pytest.raises(doc_text.DocumentTextError, match="100"):
+        doc_text.extract_capture_text(str(long_pdf))
+
+
 def test_content_budget_truncates(tmp_path: Path):
     big = _touch(tmp_path / "big.txt", "字" * 500)
     budget = doc_text.ContentBudget(total=120, per_file=80)

@@ -1,20 +1,26 @@
-"""从本机文档里提取纯文字摘录：txt、md、csv、docx、xlsx、pptx。只用标准库。"""
+"""从本机文档里提取纯文字摘录，并为智能录入提供严格读取入口。"""
 
 from __future__ import annotations
 
 import codecs
 import re
 import zipfile
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree
+
+from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from app.core.logging_setup import get_logger
 
 TEXT_SUFFIXES = frozenset({".txt", ".md", ".csv"})
 ZIP_SUFFIXES = frozenset({".docx", ".xlsx", ".pptx"})
 READABLE_SUFFIXES = TEXT_SUFFIXES | ZIP_SUFFIXES
+CAPTURE_SUFFIXES = READABLE_SUFFIXES | frozenset({".pdf"})
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_PART_BYTES = 8 * 1024 * 1024
+MAX_PDF_PAGES = 100
 PER_FILE_CHARS = 3000
 TOTAL_CHARS = 12000
 XLSX_MAX_SHEETS = 5
@@ -23,6 +29,10 @@ TRUNCATED_MARK = "…（内容已截断）"
 TEXT_ENCODINGS = ("utf-8-sig", "gb18030")
 UNSAFE_XML_MARKS = (b"<!DOCTYPE", b"<!ENTITY")
 NUMBER_RE = re.compile(r"(\d+)")
+
+
+class DocumentTextError(ValueError):
+    """文档内容无法作为智能录入材料使用。"""
 
 
 def is_readable(name: str) -> bool:
@@ -182,6 +192,40 @@ def _clip(text: str, limit: int) -> str:
     return clean[:limit].rstrip() + TRUNCATED_MARK
 
 
+def _pdf_text(path: Path, limit: int) -> str:
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted:
+            raise DocumentTextError("PDF 已加密，暂不支持加密文档")
+        if len(reader.pages) > MAX_PDF_PAGES:
+            raise DocumentTextError(f"PDF 页数不能超过 {MAX_PDF_PAGES} 页，请拆分后重试")
+        pieces: list[str] = []
+        chars = 0
+        for page in reader.pages:
+            page_text = page.extract_text() or ""
+            if page_text.strip():
+                pieces.append(page_text)
+                chars += len(page_text)
+            if chars >= limit:
+                break
+    except DocumentTextError:
+        raise
+    except (PyPdfError, OSError, ValueError, TypeError, zlib.error) as exc:
+        raise DocumentTextError("PDF 损坏或格式无法解析") from exc
+    raw = "\n".join(pieces).strip()
+    if not raw:
+        raise DocumentTextError("PDF 未提取到文字，暂不支持扫描件或图片型 PDF")
+    return raw
+
+
+def _read_raw(path: Path, suffix: str, limit: int) -> str:
+    if suffix in TEXT_SUFFIXES:
+        return _plain_text(path)
+    if suffix in ZIP_SUFFIXES:
+        return _office_text(path, suffix)
+    return _pdf_text(path, limit)
+
+
 def extract_text(path: str, limit: int = PER_FILE_CHARS) -> str:
     """返回文件的文字摘录；类型不支持、文件太大或读取失败时返回空字符串。"""
     target = Path(path)
@@ -191,11 +235,43 @@ def extract_text(path: str, limit: int = PER_FILE_CHARS) -> str:
     try:
         if not target.is_file() or target.stat().st_size > MAX_FILE_BYTES:
             return ""
-        raw = _plain_text(target) if suffix in TEXT_SUFFIXES else _office_text(target, suffix)
+        raw = _read_raw(target, suffix, limit)
     except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
         get_logger().error("doc_text_failed")
         return ""
     return _clip(raw, limit)
+
+
+def extract_capture_text(path: str, limit: int = PER_FILE_CHARS) -> str:
+    """严格提取智能录入文档正文；内容不可用或解析失败时抛出明确错误。"""
+    target = Path(path)
+    suffix = target.suffix.casefold()
+    if suffix not in CAPTURE_SUFFIXES:
+        raise DocumentTextError("不支持这种文档格式")
+    if limit <= 0:
+        return ""
+    try:
+        if not target.is_file():
+            raise DocumentTextError("文档不存在或无法读取")
+        if target.stat().st_size > MAX_FILE_BYTES:
+            raise DocumentTextError("单个文档不能超过 20MB")
+        raw = _read_raw(target, suffix, limit)
+        text = _clip(raw, limit)
+    except DocumentTextError:
+        raise
+    except (
+        OSError,
+        zipfile.BadZipFile,
+        RuntimeError,
+        NotImplementedError,
+        ValueError,
+        zlib.error,
+    ) as exc:
+        get_logger().error("doc_text_capture_failed")
+        raise DocumentTextError("文档损坏或格式无法解析") from exc
+    if not text:
+        raise DocumentTextError("文档没有可提取的文字")
+    return text
 
 
 class ContentBudget:

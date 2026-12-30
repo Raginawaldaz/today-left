@@ -4,3 +4,4 @@ openai==3.76.1
 python-multipart==0.0.37
 pywebview==6.2.1
 cryptography==46.0.3
+pypdf==7.4.2
