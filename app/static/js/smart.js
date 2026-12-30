@@ -121,10 +121,6 @@ export async function openSmartDrawer(handlers, incoming = null) {
         ? "把图片或文档拖到这里，也可以 Ctrl+V 粘贴截图。"
         : "把文档拖到这里，也可以直接输入文字。",
     }),
-    el("p", {
-      className: "muted",
-      text: "支持 PNG、JPG、WebP，以及 DOCX、XLSX、PPTX、TXT、MD、CSV、PDF。图片最多 4 张（单张 10MB），文档最多 4 个（单个 20MB）；PDF 仅支持文本型。",
-    }),
   );
   if (!status.ai_supports_vision) {
     drop.append(el("p", {
